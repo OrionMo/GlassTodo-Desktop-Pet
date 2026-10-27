@@ -31,6 +31,7 @@ let taskSyncTimer = null
 let lastTaskSignature = null
 const qaMode = process.argv.includes('--qa')
 const reminderTestMode = process.argv.includes('--test-reminder')
+const forceCloudRestoreMode = process.argv.includes('--force-cloud-restore')
 const dragDiagnosticsEnabled = process.argv.includes('--drag-diagnostics') || process.env.GLASSTODO_DRAG_DIAGNOSTICS === '1'
 if (qaMode) app.setPath('userData', path.join(__dirname, '..', '.qa-user-data'))
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
@@ -590,6 +591,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: forceCloudRestoreMode ? ['--force-cloud-restore'] : [],
     },
   })
   mainWindow.setAlwaysOnTop(true, 'floating')

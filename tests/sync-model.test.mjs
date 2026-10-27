@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { authoritativeRows, captureLocalChanges, clearPending, createSyncState, mergeRemoteRows, pendingRows, prepareInitialMerge } from '../src/sync-model.js'
+import { authoritativeRows, captureLocalChanges, clearPending, createSyncState, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, mergeRemoteRows, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from '../src/sync-model.js'
 
 const NOW = '2026-09-28T10:00:00.000Z'
 
@@ -16,6 +16,30 @@ test('fresh demo seeds are never uploaded during first sync', () => {
   const result = prepareInitialMerge([{ id: 'seed-1', title: '示例' }], [], 'user-1', NOW)
   assert.deepEqual(result.tasks, [])
   assert.deepEqual(result.state.pending, {})
+})
+
+test('recognizes a demo-only snapshot and ignores demo-only cloud rows', () => {
+  const demo = [{ id: 'seed-1', title: '示例一' }, { id: 'seed-2', title: '示例二' }]
+  assert.equal(hasOnlyDemoTasks(demo), true)
+  assert.equal(hasOnlyDemoTasks([...demo, { id: 'real-1', title: '真实任务' }]), false)
+  assert.deepEqual(ignoreDemoOnlyRemoteRows(demo.map((task) => ({ id: task.id, task_data: task, updated_at: NOW, deleted_at: null }))), [])
+})
+
+test('protects known cloud data when local storage falls back to demo tasks', () => {
+  const state = createSyncState('user-1')
+  state.records['real-1'] = { hash: JSON.stringify({ id: 'real-1', title: '真实任务' }), updatedAt: NOW, deletedAt: null }
+  assert.equal(shouldProtectLocalSnapshot([{ id: 'seed-1', title: '示例' }], state), true)
+  assert.equal(shouldProtectLocalSnapshot([{ id: 'real-1', title: '真实任务' }], state), false)
+  const protectedState = captureLocalChanges([{ id: 'seed-1', title: '示例' }], state, '2026-09-28T10:01:00.000Z')
+  assert.deepEqual(protectedState.pending, {})
+  assert.equal(protectedState.records['real-1'].deletedAt, null)
+})
+
+test('protects against an unexpected mass disappearance but allows one ordinary deletion', () => {
+  const state = createSyncState('user-1')
+  for (let index = 0; index < 10; index += 1) state.records[`real-${index}`] = { hash: '{}', updatedAt: NOW, deletedAt: null }
+  assert.equal(shouldProtectLocalSnapshot([{ id: 'real-9', title: '仅剩一条' }], state), true)
+  assert.equal(shouldProtectLocalSnapshot(Array.from({ length: 9 }, (_, index) => ({ id: `real-${index}`, title: '保留' })), state), false)
 })
 
 test('a local deletion becomes a tombstone instead of erasing the full list', () => {

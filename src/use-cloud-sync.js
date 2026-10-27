@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudClient, cloudConfigured } from './cloud-client.js'
-import { authoritativeRows, captureLocalChanges, clearPending, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge } from './sync-model.js'
+import { captureLocalChanges, clearPending, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from './sync-model.js'
 
 const SYNC_STATE_PREFIX = 'glass-todo.cloud-sync.v1.'
 const BACKUP_PREFIX = 'glass-todo.pre-cloud-backup.'
-const DESKTOP_RECOVERY_KEY_PREFIX = 'glass-todo.desktop-recovery.v7.12.1.'
 const SYNC_INTERVAL_MS = 30 * 1000
 
 function readState(userId) {
@@ -39,17 +38,18 @@ export function useCloudSync(tasks, setTasks) {
   const stateRef = useRef(null)
   const syncingRef = useRef(false)
   const initializedRef = useRef(false)
+  const safetyHoldRef = useRef(false)
+  const forceCloudRestoreRef = useRef(Boolean(window.desktopAPI?.forceCloudRestore))
   const [session, setSession] = useState(null)
   const [status, setStatus] = useState(cloudConfigured ? 'idle' : 'unconfigured')
   const [message, setMessage] = useState(cloudConfigured ? '尚未登录' : '云同步尚未配置')
-  const [recoveryRequired, setRecoveryRequired] = useState(false)
 
   useEffect(() => { tasksRef.current = tasks }, [tasks])
 
   const fetchRemoteRows = useCallback(async (userId) => {
     const { data, error } = await cloudClient.from('todo_items').select('id, task_data, updated_at, deleted_at').eq('user_id', userId)
     if (error) throw error
-    return data || []
+    return ignoreDemoOnlyRemoteRows(data || [])
   }, [])
 
   const flushPending = useCallback(async (userId) => {
@@ -71,7 +71,27 @@ export function useCloudSync(tasks, setTasks) {
       setMessage('正在同步…')
     }
     try {
+      if (shouldProtectLocalSnapshot(tasksRef.current, stateRef.current)) {
+        if (!safetyHoldRef.current) backupLocalTasks(tasksRef.current)
+        safetyHoldRef.current = true
+        const remoteRows = await fetchRemoteRows(user.id)
+        const prepared = prepareInitialMerge([], remoteRows, user.id)
+        if (prepared.tasks.length === 0) {
+          setStatus('error')
+          setMessage('检测到本机数据异常，云端暂无可恢复数据，已暂停上传')
+          return false
+        }
+        stateRef.current = prepared.state
+        writeState(stateRef.current)
+        tasksRef.current = prepared.tasks
+        setTasks(prepared.tasks)
+        safetyHoldRef.current = false
+        setStatus('synced')
+        setMessage('检测到本机数据异常，已自动从云端恢复')
+        return true
+      }
       stateRef.current = captureLocalChanges(tasksRef.current, stateRef.current)
+      safetyHoldRef.current = false
       writeState(stateRef.current)
       await flushPending(user.id)
       const remoteRows = await fetchRemoteRows(user.id)
@@ -94,99 +114,65 @@ export function useCloudSync(tasks, setTasks) {
     }
   }, [fetchRemoteRows, flushPending, session, setTasks])
 
-  const replaceCloudWithLocal = useCallback(async () => {
-    const user = session?.user
-    if (!cloudClient || !user || syncingRef.current) return false
-    syncingRef.current = true
-    setStatus('syncing')
-    setMessage('正在备份并用本机数据更新云端…')
-    try {
-      const snapshot = tasksRef.current
-      backupLocalTasks(snapshot)
-      const remoteRows = await fetchRemoteRows(user.id)
-      const rows = authoritativeRows(snapshot, remoteRows, user.id)
-      if (rows.length > 0) {
-        const { error } = await cloudClient.from('todo_items').upsert(rows, { onConflict: 'user_id,id' })
-        if (error) throw error
-      }
-      const verifiedRows = await fetchRemoteRows(user.id)
-      const prepared = prepareInitialMerge(snapshot, verifiedRows, user.id)
-      stateRef.current = prepared.state
-      writeState(stateRef.current)
-      tasksRef.current = prepared.tasks
-      if (!sameTasks(snapshot, prepared.tasks)) setTasks(prepared.tasks)
-      initializedRef.current = true
-      localStorage.setItem(`${DESKTOP_RECOVERY_KEY_PREFIX}${user.id}`, 'complete')
-      setRecoveryRequired(false)
-      setStatus('synced')
-      setMessage('已备份并用本机数据更新云端')
-      return true
-    } catch (error) {
-      setStatus(navigator.onLine ? 'error' : 'offline')
-      setMessage(navigator.onLine ? `恢复失败：${error.message}` : '离线状态下无法更新云端')
-      return false
-    } finally {
-      syncingRef.current = false
-    }
-  }, [fetchRemoteRows, session, setTasks])
-
-  const replaceLocalWithCloud = useCallback(async () => {
-    const user = session?.user
-    if (!cloudClient || !user || syncingRef.current) return false
-    syncingRef.current = true
-    setStatus('syncing')
-    setMessage('正在备份并重新下载云端数据…')
-    try {
-      backupLocalTasks(tasksRef.current)
-      const remoteRows = await fetchRemoteRows(user.id)
-      const prepared = prepareInitialMerge([], remoteRows, user.id)
-      const previousTasks = tasksRef.current
-      stateRef.current = prepared.state
-      writeState(stateRef.current)
-      tasksRef.current = prepared.tasks
-      if (!sameTasks(previousTasks, prepared.tasks)) setTasks(prepared.tasks)
-      initializedRef.current = true
-      localStorage.setItem(`${DESKTOP_RECOVERY_KEY_PREFIX}${user.id}`, 'complete')
-      setRecoveryRequired(false)
-      setStatus('synced')
-      setMessage('已备份本机并重新下载云端数据')
-      return true
-    } catch (error) {
-      setStatus(navigator.onLine ? 'error' : 'offline')
-      setMessage(navigator.onLine ? `恢复失败：${error.message}` : '离线状态下无法下载云端数据')
-      return false
-    } finally {
-      syncingRef.current = false
-    }
-  }, [fetchRemoteRows, session, setTasks])
-
   const initializeAccount = useCallback(async (user) => {
     initializedRef.current = false
+    safetyHoldRef.current = false
     setStatus('syncing')
     setMessage('正在安全合并本机与云端数据…')
     try {
-      const desktopRecoveryKey = `${DESKTOP_RECOVERY_KEY_PREFIX}${user.id}`
-      if (window.desktopAPI && !localStorage.getItem(desktopRecoveryKey)) {
-        backupLocalTasks(tasksRef.current)
-        stateRef.current = readState(user.id)
-        setRecoveryRequired(true)
-        setStatus('idle')
-        setMessage(`检测到本机 ${tasksRef.current.length} 条数据，请先选择恢复方向`)
+      const previousTasks = tasksRef.current
+      if (forceCloudRestoreRef.current) {
+        backupLocalTasks(previousTasks)
+        const prepared = prepareInitialMerge(previousTasks, [], user.id)
+        if (prepared.tasks.length === 0) throw new Error('恢复备份中没有可上传的真实数据')
+        stateRef.current = prepared.state
+        writeState(stateRef.current)
+        initializedRef.current = true
+        await flushPending(user.id)
+        const verifiedRows = await fetchRemoteRows(user.id)
+        const merged = mergeRemoteRows(previousTasks, stateRef.current, verifiedRows)
+        stateRef.current = merged.state
+        writeState(stateRef.current)
+        tasksRef.current = merged.tasks
+        if (!sameTasks(previousTasks, merged.tasks)) setTasks(merged.tasks)
+        forceCloudRestoreRef.current = false
+        setStatus('synced')
+        setMessage(`已从安全备份恢复并同步 ${merged.tasks.length} 条数据`)
         return
       }
-      setRecoveryRequired(false)
       const remoteRows = await fetchRemoteRows(user.id)
-      if (!hasSavedState(user.id)) {
+      const savedState = hasSavedState(user.id) ? readState(user.id) : null
+      const protectingKnownData = Boolean(savedState && shouldProtectLocalSnapshot(previousTasks, savedState))
+      const shouldRestoreCloud = hasOnlyDemoTasks(previousTasks) || protectingKnownData
+      if (shouldRestoreCloud) {
+        backupLocalTasks(previousTasks)
+        const prepared = prepareInitialMerge([], remoteRows, user.id)
+        if (prepared.tasks.length === 0 && protectingKnownData) {
+          stateRef.current = savedState
+          initializedRef.current = true
+          safetyHoldRef.current = true
+          setStatus('error')
+          setMessage('检测到本机数据异常，云端暂无可恢复数据，已暂停上传')
+          return
+        }
+        stateRef.current = prepared.state
+        writeState(stateRef.current)
+        tasksRef.current = prepared.tasks
+        if (!sameTasks(previousTasks, prepared.tasks)) setTasks(prepared.tasks)
+        initializedRef.current = true
+        setStatus('synced')
+        setMessage(prepared.tasks.length > 0 ? '已自动下载云端数据' : '云端暂无数据，默认示例不会上传')
+        return
+      }
+      if (!savedState) {
         backupLocalTasks(tasksRef.current)
-        const previousTasks = tasksRef.current
         const prepared = prepareInitialMerge(previousTasks, remoteRows, user.id)
         stateRef.current = prepared.state
         writeState(stateRef.current)
         tasksRef.current = prepared.tasks
         if (!sameTasks(previousTasks, prepared.tasks)) setTasks(prepared.tasks)
       } else {
-        const previousTasks = tasksRef.current
-        stateRef.current = readState(user.id)
+        stateRef.current = savedState
         const captured = captureLocalChanges(previousTasks, stateRef.current)
         const merged = mergeRemoteRows(previousTasks, captured, remoteRows)
         stateRef.current = merged.state
@@ -287,5 +273,5 @@ export function useCloudSync(tasks, setTasks) {
     setMessage('已退出，当前设备仍保留本地数据')
   }, [syncNow])
 
-  return { configured: cloudConfigured, session, status, message, recoveryRequired, signIn, signUp, signOut, syncNow, replaceCloudWithLocal, replaceLocalWithCloud }
+  return { configured: cloudConfigured, session, status, message, signIn, signUp, signOut, syncNow }
 }

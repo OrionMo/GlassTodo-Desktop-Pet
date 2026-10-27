@@ -12,6 +12,36 @@ export function createSyncState(userId) {
   return { version: SYNC_STATE_VERSION, userId, records: {}, pending: {} }
 }
 
+function isDemoSeedId(value) {
+  return String(value || '').startsWith('seed-')
+}
+
+export function hasOnlyDemoTasks(tasks) {
+  const items = (Array.isArray(tasks) ? tasks : []).filter((task) => task?.id)
+  return items.length > 0 && items.every((task) => isDemoSeedId(task.id))
+}
+
+export function ignoreDemoOnlyRemoteRows(remoteRows) {
+  const rows = Array.isArray(remoteRows) ? remoteRows : []
+  const liveRows = rows.filter((row) => !row?.deleted_at && row?.task_data)
+  if (liveRows.length === 0 || !liveRows.every((row) => isDemoSeedId(row.id) && isDemoSeedId(row.task_data?.id))) return rows
+  return rows.filter((row) => row?.deleted_at || !isDemoSeedId(row?.id))
+}
+
+export function shouldProtectLocalSnapshot(tasks, currentState) {
+  const local = (Array.isArray(tasks) ? tasks : []).filter((task) => task?.id)
+  const state = normalizeSyncState(currentState, currentState?.userId)
+  const previousRealIds = Object.entries(state.records)
+    .filter(([id, record]) => !isDemoSeedId(id) && !record?.deletedAt)
+    .map(([id]) => id)
+  if (previousRealIds.length === 0) return false
+  if (hasOnlyDemoTasks(local)) return true
+  const localIds = new Set(local.map((task) => String(task.id)))
+  const missingCount = previousRealIds.filter((id) => !localIds.has(id)).length
+  if (local.length === 0 && previousRealIds.length >= 3) return true
+  return previousRealIds.length >= 10 && missingCount >= Math.ceil(previousRealIds.length * 0.8)
+}
+
 export function normalizeSyncState(value, userId) {
   if (!value || value.version !== SYNC_STATE_VERSION || value.userId !== userId) return createSyncState(userId)
   return {
@@ -24,6 +54,7 @@ export function normalizeSyncState(value, userId) {
 
 export function captureLocalChanges(tasks, currentState, now = new Date().toISOString()) {
   const state = normalizeSyncState(currentState, currentState?.userId)
+  if (shouldProtectLocalSnapshot(tasks, state)) return state
   const records = { ...state.records }
   const pending = { ...state.pending }
   const currentIds = new Set()
@@ -54,7 +85,7 @@ export function prepareInitialMerge(localTasks, remoteRows, userId, now = new Da
   const rows = Array.isArray(remoteRows) ? remoteRows : []
   const remoteById = new Map(rows.map((row) => [String(row.id), row]))
   const local = Array.isArray(localTasks) ? localTasks : []
-  const meaningfulLocal = local.length > 0 && local.every((task) => String(task?.id || '').startsWith('seed-')) ? [] : local
+  const meaningfulLocal = hasOnlyDemoTasks(local) ? [] : local
   const merged = []
   const included = new Set()
   const state = createSyncState(userId)

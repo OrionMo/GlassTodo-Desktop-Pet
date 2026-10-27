@@ -19,6 +19,7 @@ try {
 } catch {}
 
 contextBridge.exposeInMainWorld('desktopAPI', {
+  forceCloudRestore: process.argv.includes('--force-cloud-restore'),
   togglePanel: () => ipcRenderer.invoke('panel:toggle'),
   openReminder: () => ipcRenderer.invoke('reminder:open'),
   showTaskReminder: (payload) => ipcRenderer.invoke('task-reminder:show', payload),
