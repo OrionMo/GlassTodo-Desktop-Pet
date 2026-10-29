@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { authoritativeRows, captureLocalChanges, clearPending, createSyncState, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from '../src/sync-model.js'
+import { ADVANCED_DELETE_MARKER, authoritativeRows, captureLocalChanges, clearPending, createSyncState, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from '../src/sync-model.js'
 
 const NOW = '2026-09-28T10:00:00.000Z'
 
@@ -53,7 +53,7 @@ test('a missing local task never becomes an inferred cloud deletion', () => {
 
 test('a stale local copy cannot resurrect an explicitly deleted cloud row', () => {
   const state = createSyncState('user-1')
-  state.records.a = { hash: null, updatedAt: NOW, deletedAt: NOW }
+  state.records.a = { hash: null, updatedAt: NOW, deletedAt: NOW, explicitDelete: true }
   const changed = captureLocalChanges([{ id: 'a', title: '旧副本' }], state, '2026-09-28T10:01:00.000Z')
   assert.deepEqual(changed.pending, {})
   assert.equal(changed.records.a.deletedAt, NOW)
@@ -113,12 +113,35 @@ test('authoritative upload never tombstones remote-only tasks', () => {
   ])
 })
 
-test('remote tombstones remove only the matching task', () => {
+test('only explicit advanced-delete tombstones remove the matching task', () => {
   let state = createSyncState('user-1')
   state.records.a = { hash: JSON.stringify({ id: 'a', title: 'A' }), updatedAt: NOW, deletedAt: null }
   state.records.b = { hash: JSON.stringify({ id: 'b', title: 'B' }), updatedAt: NOW, deletedAt: null }
-  const result = mergeRemoteRows([{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], state, [{ id: 'a', task_data: null, updated_at: '2026-09-28T10:03:00.000Z', deleted_at: '2026-09-28T10:03:00.000Z' }])
+  const result = mergeRemoteRows([{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], state, [{ id: 'a', task_data: { __glassTodoDelete: ADVANCED_DELETE_MARKER }, updated_at: '2026-09-28T10:03:00.000Z', deleted_at: '2026-09-28T10:03:00.000Z' }])
   assert.deepEqual(result.tasks, [{ id: 'b', title: 'B' }])
+  assert.equal(result.state.records.a.explicitDelete, true)
+})
+
+test('legacy cloud tombstones cannot remove a local task and are replaced by its content', () => {
+  const state = createSyncState('user-1')
+  state.records.a = { hash: JSON.stringify({ id: 'a', title: 'A' }), updatedAt: NOW, deletedAt: null }
+  const result = mergeRemoteRows([{ id: 'a', title: 'A' }], state, [{ id: 'a', task_data: null, updated_at: '2026-09-28T10:03:00.000Z', deleted_at: '2026-09-28T10:03:00.000Z' }], '2026-09-28T10:04:00.000Z')
+
+  assert.deepEqual(result.tasks, [{ id: 'a', title: 'A' }])
+  assert.equal(result.state.records.a.deletedAt, null)
+  assert.equal(result.state.pending.a.operation, 'upsert')
+})
+
+test('first sync also preserves local content against a legacy tombstone', () => {
+  const result = prepareInitialMerge(
+    [{ id: 'a', title: '本机保留' }],
+    [{ id: 'a', task_data: null, updated_at: NOW, deleted_at: NOW }],
+    'user-1',
+    '2026-09-28T10:04:00.000Z',
+  )
+
+  assert.deepEqual(result.tasks, [{ id: 'a', title: '本机保留' }])
+  assert.equal(result.state.pending.a.operation, 'upsert')
 })
 
 test('clearing uploaded mutations preserves later pending changes', () => {

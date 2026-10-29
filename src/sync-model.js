@@ -1,4 +1,5 @@
 export const SYNC_STATE_VERSION = 1
+export const ADVANCED_DELETE_MARKER = 'advanced-date-range-v1'
 
 function taskHash(task) {
   return JSON.stringify(task)
@@ -6,6 +7,10 @@ function taskHash(task) {
 
 function validTimestamp(value, fallback) {
   return Number.isFinite(Date.parse(value || '')) ? value : fallback
+}
+
+function isExplicitCloudDelete(row) {
+  return Boolean(row?.deleted_at && row?.task_data?.__glassTodoDelete === ADVANCED_DELETE_MARKER)
 }
 
 export function createSyncState(userId) {
@@ -71,7 +76,7 @@ export function captureLocalChanges(tasks, currentState, now = new Date().toISOS
 
     // A cloud tombstone is authoritative. A stale local copy must not recreate
     // content that was deliberately removed through Advanced cloud management.
-    if (previous?.deletedAt) continue
+    if (previous?.deletedAt && previous?.explicitDelete) continue
 
     if (!previous || previous.hash !== hash) {
       records[id] = { hash, updatedAt: now, deletedAt: null }
@@ -116,7 +121,7 @@ export function prepareInitialMerge(localTasks, remoteRows, userId, now = new Da
     const id = String(row.id)
     const updatedAt = validTimestamp(row.updated_at, now)
     state.records[id] = row.deleted_at
-      ? { hash: null, updatedAt, deletedAt: row.deleted_at }
+      ? { hash: null, updatedAt, deletedAt: row.deleted_at, explicitDelete: isExplicitCloudDelete(row) }
       : { hash: taskHash(row.task_data), updatedAt, deletedAt: null }
   }
 
@@ -126,7 +131,13 @@ export function prepareInitialMerge(localTasks, remoteRows, userId, now = new Da
     const remote = remoteById.get(id)
     included.add(id)
     if (remote) {
-      if (!remote.deleted_at && remote.task_data) merged.push(remote.task_data)
+      if (!remote.deleted_at && remote.task_data) {
+        merged.push(remote.task_data)
+      } else if (!isExplicitCloudDelete(remote)) {
+        merged.push(task)
+        state.records[id] = { hash: taskHash(task), updatedAt: now, deletedAt: null }
+        state.pending[id] = { operation: 'upsert', task, updatedAt: now }
+      }
       continue
     }
     merged.push(task)
@@ -158,8 +169,16 @@ export function mergeRemoteRows(localTasks, currentState, remoteRows, now = new 
 
     delete pending[id]
     if (row.deleted_at) {
-      tasksById.delete(id)
-      records[id] = { hash: null, updatedAt: remoteUpdatedAt, deletedAt: row.deleted_at }
+      if (isExplicitCloudDelete(row)) {
+        tasksById.delete(id)
+        records[id] = { hash: null, updatedAt: remoteUpdatedAt, deletedAt: row.deleted_at, explicitDelete: true }
+      } else {
+        const localTask = tasksById.get(id)
+        records[id] = localTask
+          ? { hash: taskHash(localTask), updatedAt: now, deletedAt: null }
+          : { hash: null, updatedAt: remoteUpdatedAt, deletedAt: row.deleted_at, explicitDelete: false }
+        if (localTask) pending[id] = { operation: 'upsert', task: localTask, updatedAt: now }
+      }
       continue
     }
     if (!row.task_data) continue

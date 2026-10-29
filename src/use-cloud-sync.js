@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudClient, cloudConfigured } from './cloud-client.js'
-import { captureLocalChanges, clearPending, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from './sync-model.js'
+import { ADVANCED_DELETE_MARKER, captureLocalChanges, clearPending, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from './sync-model.js'
 
 const SYNC_STATE_PREFIX = 'glass-todo.cloud-sync.v1.'
 const BACKUP_PREFIX = 'glass-todo.pre-cloud-backup.'
@@ -309,7 +309,7 @@ export function useCloudSync(tasks, setTasks) {
       const tombstones = rows.map((row) => ({
         user_id: user.id,
         id: String(row.id),
-        task_data: null,
+        task_data: { __glassTodoDelete: ADVANCED_DELETE_MARKER },
         updated_at: deletedAt,
         deleted_at: deletedAt,
       }))
