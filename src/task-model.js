@@ -253,6 +253,13 @@ export function toggleTaskImportance(tasks, id) {
   return tasks.map((task) => task?.id === id ? { ...task, important: !task.important } : task)
 }
 
+export function archiveTask(tasks, id, archivedAt = new Date().toISOString()) {
+  if (!Array.isArray(tasks) || !id) return Array.isArray(tasks) ? tasks : []
+  return tasks.map((task) => task?.id === id
+    ? { ...task, cloudArchived: true, archivedAt }
+    : task)
+}
+
 function calendarDayDistance(fromDate, toDate) {
   const [fromYear, fromMonth, fromDay] = fromDate.split('-').map(Number)
   const [toYear, toMonth, toDay] = toDate.split('-').map(Number)
@@ -265,7 +272,7 @@ export function carryOverUnfinishedTasks(tasks, todayDate) {
   let changed = false
   const next = tasks.map((task) => {
     const taskDate = normalizeDeadlineDate(task?.date)
-    if (!task || task.completed || task.bucket || task.dailyTemplateId || !taskDate || taskDate >= todayDate) return task
+    if (!task || task.cloudArchived || task.completed || task.bucket || task.dailyTemplateId || !taskDate || taskDate >= todayDate) return task
 
     const elapsedDays = calendarDayDistance(taskDate, todayDate)
     if (elapsedDays < 1) return task
@@ -352,8 +359,9 @@ export function skipDailyTaskForDate(tasks, instanceId) {
   const date = normalizeDeadlineDate(instance?.date)
   if (!instance || !date) return tasks
   return tasks
-    .filter((task) => task?.id !== instanceId)
-    .map((task) => task?.id === instance.dailyTemplateId && task.bucket === DAILY_TEMPLATE_BUCKET
+    .map((task) => task?.id === instanceId
+      ? { ...task, cloudArchived: true, archivedAt: new Date().toISOString() }
+      : task?.id === instance.dailyTemplateId && task.bucket === DAILY_TEMPLATE_BUCKET
       ? { ...task, dailySkippedDates: normalizeDailyDates([...(task.dailySkippedDates || []), date]) }
       : task)
 }
@@ -605,7 +613,7 @@ export function findDueTaskReminders(tasks, now = new Date(), graceMinutes = 60)
   const graceMs = Math.max(0, Number(graceMinutes) || 0) * 60 * 1000
 
   return tasks.filter((task) => {
-    if (!task || task.completed || task.bucket === IDEA_BUCKET || task.bucket === 'unfinished' || task.date !== today) return false
+    if (!task || task.cloudArchived || task.completed || task.bucket === IDEA_BUCKET || task.bucket === 'unfinished' || task.date !== today) return false
     const occurrenceKey = reminderOccurrenceKey(task)
     if (!occurrenceKey || task.reminderFiredFor === occurrenceKey) return false
     const dueAt = new Date(`${occurrenceKey}:00`)

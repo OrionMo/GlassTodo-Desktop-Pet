@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowClockwise, ArrowRight, CalendarBlank, CaretDown, CheckCircle, Cloud, CloudCheck, CloudSlash, Clock, Coffee, Flag, ListChecks, MagnifyingGlass, NotePencil, PencilSimple, Play, PushPin, SignOut, Target, Trash, WarningCircle } from '@phosphor-icons/react'
-import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
+import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
 import { useCloudSync } from './use-cloud-sync.js'
 
 const seedTitles = ['整理会议资料', '回复客户邮件', '完成产品方案初稿']
@@ -93,6 +93,12 @@ export function App() {
   const [authMode, setAuthMode] = useState('signin')
   const [authEmail, setAuthEmail] = useState('')
   const [authPassword, setAuthPassword] = useState('')
+  const [cloudAdvancedOpen, setCloudAdvancedOpen] = useState(false)
+  const [cloudDeleteStart, setCloudDeleteStart] = useState(() => dateLabel(0))
+  const [cloudDeleteEnd, setCloudDeleteEnd] = useState(() => dateLabel(0))
+  const [cloudDeletePreview, setCloudDeletePreview] = useState(null)
+  const [cloudDeleteConfirm, setCloudDeleteConfirm] = useState(false)
+  const [cloudDeleteError, setCloudDeleteError] = useState('')
   const cloud = useCloudSync(tasks, setTasks)
   const dragOrigin = useRef(null)
   const [launcherDragging, setLauncherDragging] = useState(false)
@@ -105,17 +111,18 @@ export function App() {
   const isReviews = selectedDay === 'reviews'
   const reminderVisible = Boolean(reminderState.visible)
   const selectedDate = selectedDay === 'today' ? todayDate : selectedDay === 'tomorrow' ? dateLabel(1) : null
-  const habitTasks = useMemo(() => tasks.filter((task) => task?.bucket === HABIT_BUCKET), [tasks])
+  const habitTasks = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === HABIT_BUCKET), [tasks])
   const activeHabit = useMemo(() => habitTasks.find((task) => task.habitState === HABIT_STATE_ACTIVE) || null, [habitTasks])
   const candidateHabits = useMemo(() => habitTasks.filter((task) => task.habitState !== HABIT_STATE_ACTIVE && task.habitState !== HABIT_STATE_FINISHED), [habitTasks])
   const finishedHabits = useMemo(() => habitTasks.filter((task) => task.habitState === HABIT_STATE_FINISHED), [habitTasks])
   const activeHabitProgress = activeHabit ? habitProgress(activeHabit, dateLabel(0)) : null
-  const reviewItems = useMemo(() => tasks.filter((task) => reviewMatchesFilter(task, reviewFilter)).sort((left, right) => (right.reviewLastOccurredAt || right.reviewDate || '').localeCompare(left.reviewLastOccurredAt || left.reviewDate || '')), [tasks, reviewFilter])
-  const reviewCount = useMemo(() => tasks.filter((task) => task?.bucket === REVIEW_BUCKET).length, [tasks])
-  const noteTasks = useMemo(() => tasks.filter((task) => task?.bucket === NOTE_BUCKET), [tasks])
+  const reviewItems = useMemo(() => tasks.filter((task) => !task?.cloudArchived && reviewMatchesFilter(task, reviewFilter)).sort((left, right) => (right.reviewLastOccurredAt || right.reviewDate || '').localeCompare(left.reviewLastOccurredAt || left.reviewDate || '')), [tasks, reviewFilter])
+  const reviewCount = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === REVIEW_BUCKET).length, [tasks])
+  const noteTasks = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === NOTE_BUCKET), [tasks])
   const noteItems = useMemo(() => noteTasks.filter((note) => noteMatchesQuery(note, noteQuery)).sort(compareNotes), [noteTasks, noteQuery])
 
   const active = useMemo(() => tasks.filter((task) => {
+    if (task.cloudArchived) return false
     if (task.completed) return false
     if (isHabits || isReviews) return false
     if (isIdeas) return !isNotebook && ideaMatchesFilter(task, ideaFilter)
@@ -124,6 +131,7 @@ export function App() {
   }).sort(isDeadlines ? compareDeadlineTasks : selectedDay === 'today' ? compareTaskImportance : () => 0), [tasks, isIdeas, isNotebook, isDeadlines, isHabits, isReviews, ideaFilter, selectedDay, selectedDate])
 
   const completed = useMemo(() => tasks.filter((task) => {
+    if (task.cloudArchived) return false
     if (!task.completed) return false
     if (isHabits || isReviews) return false
     if (isIdeas) return !isNotebook && ideaMatchesFilter(task, ideaFilter)
@@ -300,7 +308,7 @@ export function App() {
   }
 
   function deleteNote(id) {
-    setTasks((current) => current.filter((task) => !(task.id === id && task.bucket === NOTE_BUCKET)))
+    setTasks((current) => archiveTask(current, id))
     setNoteDraft((current) => current?.id === id ? null : current)
     setConfirmAction(null)
   }
@@ -432,7 +440,7 @@ export function App() {
   function deleteHabit(id) {
     const habit = tasks.find((task) => task.id === id && task.bucket === HABIT_BUCKET)
     if (!habit) return
-    setTasks((current) => current.filter((task) => task.id !== id))
+    setTasks((current) => archiveTask(current, id))
     if (editingHabitId === id) resetHabitForm()
     setConfirmAction(null)
   }
@@ -534,7 +542,7 @@ export function App() {
   function deleteReview(id) {
     const review = tasks.find((task) => task.id === id && task.bucket === REVIEW_BUCKET)
     if (!review) return
-    setTasks((current) => current.filter((task) => task.id !== id))
+    setTasks((current) => archiveTask(current, id))
     if (editingReviewId === id) cancelReviewEdit()
     if (feedbackReviewId === id) cancelReviewFeedback()
     if (editingReviewFeedback?.reviewId === id) cancelReviewFeedbackEdit()
@@ -684,6 +692,36 @@ export function App() {
     if (!result?.error) setAuthPassword('')
   }
 
+  function resetCloudDeletePreview() {
+    setCloudDeletePreview(null)
+    setCloudDeleteConfirm(false)
+    setCloudDeleteError('')
+  }
+
+  async function previewCloudDelete() {
+    resetCloudDeletePreview()
+    if (!normalizeDeadlineDate(cloudDeleteStart) || !normalizeDeadlineDate(cloudDeleteEnd) || cloudDeleteStart > cloudDeleteEnd) {
+      setCloudDeleteError('请选择有效的开始和结束日期')
+      return
+    }
+    const result = await cloud.previewCloudDeleteRange(cloudDeleteStart, cloudDeleteEnd)
+    if (result?.error) {
+      setCloudDeleteError(result.error.message)
+      return
+    }
+    setCloudDeletePreview(result)
+  }
+
+  async function confirmCloudDelete() {
+    const result = await cloud.deleteCloudDateRange(cloudDeleteStart, cloudDeleteEnd)
+    if (result?.error) {
+      setCloudDeleteError(result.error.message)
+      return
+    }
+    setCloudDeletePreview({ count: 0, items: [], deletedCount: result.count })
+    setCloudDeleteConfirm(false)
+  }
+
   function cloudIcon() {
     if (!cloud.configured || cloud.status === 'offline' || cloud.status === 'error') return <CloudSlash size={14} />
     if (cloud.session && cloud.status === 'synced') return <CloudCheck size={14} weight="fill" />
@@ -716,7 +754,7 @@ export function App() {
         {isDailyTask && (confirmAction?.id === task.id ? (
           <span className="daily-edit-confirm"><span>{confirmAction.type === 'delete-daily-occurrence' ? '只删除今天，明天仍会出现？' : '停止后，明天起不再出现？'}</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => confirmAction.type === 'delete-daily-occurrence' ? deleteDailyOccurrence(task.id) : stopDailySeries(task.id)}>确认</button></span>
         ) : (
-          <span className="daily-edit-options"><small>名称与提醒会用于之后每天</small><button type="button" onClick={() => setConfirmAction({ type: 'delete-daily-occurrence', id: task.id })}>仅删除今天</button><button className="is-danger" type="button" onClick={() => setConfirmAction({ type: 'stop-daily-series', id: task.id })}>停止每日</button></span>
+          <span className="daily-edit-options"><small>名称与提醒会用于之后每天</small><button type="button" onClick={() => setConfirmAction({ type: 'delete-daily-occurrence', id: task.id })}>隐藏今天</button><button className="is-danger" type="button" onClick={() => setConfirmAction({ type: 'stop-daily-series', id: task.id })}>停止每日</button></span>
         ))}
         <span className="task-edit-actions">
           <button className="task-edit-save" type="submit" disabled={saveDisabled}>保存</button>
@@ -741,7 +779,7 @@ export function App() {
             <div className="title-line"><h1>{isIdeas ? '想法' : isDeadlines ? 'DDL' : isHabits ? '习惯/计划' : isReviews ? '复盘' : '待办'}</h1><span className="active-count">{isHabits ? (activeHabit ? 1 : 0) : isReviews ? reviewCount : isNotebook ? noteTasks.length : active.length}</span></div>
             <div className="header-meta">
               {isIdeas ? <span className="mode-label">{isNotebook ? '轻量笔记本' : '随手记录'}</span> : isDeadlines ? <span className="mode-label">按截止日期排序</span> : isHabits ? <span className="mode-label">一次专注一个</span> : isReviews ? <span className="mode-label">问题变成行动</span> : <time dateTime={selectedDate}>{selectedDate}</time>}
-              <span className="version-label">v7.15.0 · Sync</span>
+              <span className="version-label">v7.16.0 · Sync</span>
               <button type="button" className={`cloud-status-button is-${cloud.status}`} aria-expanded={syncPanelOpen} onClick={() => setSyncPanelOpen((value) => !value)}>{cloudIcon()}<span>{cloud.session ? '已连接' : '云同步'}</span></button>
             </div>
           </header>
@@ -762,7 +800,27 @@ export function App() {
                     <button type="button" className="cloud-signout" aria-label="退出云同步账号" title="退出账号" onClick={cloud.signOut}><SignOut size={14} /></button>
                   </div>
                   <div className="cloud-recovery-row">
-                    <small>自动同步已开启：本机修改会自动上传，新设备登录后会自动下载云端数据。</small>
+                    <small>云端保护已开启：本机新增和编辑会上传；本机文件丢失不会删除云端数据。</small>
+                  </div>
+                  <div className="cloud-advanced">
+                    <button className="cloud-advanced-toggle" type="button" aria-expanded={cloudAdvancedOpen} onClick={() => { setCloudAdvancedOpen((value) => !value); resetCloudDeletePreview() }}>
+                      <span>高级选项</span><CaretDown size={13} weight="bold" />
+                    </button>
+                    {cloudAdvancedOpen && <div className="cloud-delete-panel">
+                      <span><strong>按任务日期删除云端数据</strong><small>无日期的想法、笔记、习惯和复盘不会被批量删除。执行前会自动备份本机数据。</small></span>
+                      <div className="cloud-delete-dates">
+                        <label><span>开始</span><input type="date" aria-label="云端删除开始日期" value={cloudDeleteStart} onChange={(event) => { setCloudDeleteStart(event.target.value); resetCloudDeletePreview() }} /></label>
+                        <label><span>结束</span><input type="date" aria-label="云端删除结束日期" value={cloudDeleteEnd} onChange={(event) => { setCloudDeleteEnd(event.target.value); resetCloudDeletePreview() }} /></label>
+                        <button type="button" disabled={cloud.status === 'syncing'} onClick={previewCloudDelete}>检查范围</button>
+                      </div>
+                      {cloudDeleteError && <p className="cloud-delete-error">{cloudDeleteError}</p>}
+                      {cloudDeletePreview && <div className="cloud-delete-preview">
+                        {cloudDeletePreview.deletedCount ? <strong>已删除 {cloudDeletePreview.deletedCount} 条云端任务</strong> : <strong>将删除 {cloudDeletePreview.count} 条云端任务</strong>}
+                        {cloudDeletePreview.items?.length > 0 && <ul>{cloudDeletePreview.items.map((item) => <li key={item.id}><span>{item.date}</span>{item.title}</li>)}</ul>}
+                        {cloudDeletePreview.count === 0 && !cloudDeletePreview.deletedCount && <small>这个日期范围没有可删除的任务。</small>}
+                        {cloudDeletePreview.count > 0 && (cloudDeleteConfirm ? <div className="cloud-delete-confirm"><span>确认后会清空这些任务的云端正文，并同步移除其他设备中的对应任务。</span><span><button type="button" onClick={() => setCloudDeleteConfirm(false)}>取消</button><button className="is-danger" type="button" disabled={cloud.status === 'syncing'} onClick={confirmCloudDelete}>确认永久删除</button></span></div> : <button className="cloud-delete-start" type="button" onClick={() => setCloudDeleteConfirm(true)}>继续删除</button>)}
+                      </div>}
+                    </div>}
                   </div>
                 </>
               ) : (
@@ -845,10 +903,10 @@ export function App() {
                 {candidateHabits.length === 0 ? <p className="habit-list-empty">先记下一个想坚持的习惯/计划</p> : candidateHabits.map((habit) => (
                   <div className="habit-pool-row" key={habit.id}>
                     <span><strong>{habit.title}</strong><small>{habit.habitDurationDays} 天 · 每周 {habit.habitWeeklyTarget} 次 · {habitMinimumLabel(habit.habitMinimum)}</small></span>
-                    {confirmAction?.type === 'delete-habit' && confirmAction.id === habit.id ? <span className="inline-confirm is-compact"><span>确定删除？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteHabit(habit.id)}>删除</button></span> : <span className="habit-pool-actions">
+                    {confirmAction?.type === 'delete-habit' && confirmAction.id === habit.id ? <span className="inline-confirm is-compact"><span>确定归档？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteHabit(habit.id)}>归档</button></span> : <span className="habit-pool-actions">
                       <button className="habit-start-button" type="button" disabled={Boolean(activeHabit)} title={activeHabit ? '请先结束当前周期' : '开始执行'} onClick={() => beginHabit(habit.id)}><Play size={14} weight="fill" />开始</button>
                       <button className="habit-icon-button" type="button" aria-label={`编辑习惯/计划：${habit.title}`} onClick={() => editHabit(habit)}><PencilSimple size={15} /></button>
-                      <button className="habit-icon-button is-danger" type="button" aria-label={`删除习惯/计划：${habit.title}`} onClick={() => setConfirmAction({ type: 'delete-habit', id: habit.id })}><Trash size={15} /></button>
+                      <button className="habit-icon-button is-danger" type="button" aria-label={`归档习惯/计划：${habit.title}`} onClick={() => setConfirmAction({ type: 'delete-habit', id: habit.id })}><Trash size={15} /></button>
                     </span>}
                   </div>
                 ))}
@@ -902,7 +960,7 @@ export function App() {
                         <textarea aria-label="问题根本原因" value={reviewEditor.cause} onChange={(event) => setReviewEditor((current) => ({ ...current, cause: event.target.value }))} placeholder="为什么会发生？" rows="2" />
                         <textarea aria-label="下次改进行动" value={reviewEditor.action} onChange={(event) => setReviewEditor((current) => ({ ...current, action: event.target.value }))} placeholder="下次怎么做？写成一条可执行行动" rows="2" />
                         {reviewEditor.status !== REVIEW_STATUS_PENDING && !reviewEditor.action.trim() && <small className="review-editor-hint">进入待验证或已改善前，需要填写下次行动。</small>}
-                        {confirmAction?.type === 'delete-review' && confirmAction.id === review.id ? <div className="inline-confirm review-delete-confirm"><span>确定删除这条复盘吗？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteReview(review.id)}>删除</button></div> : <div className="review-editor-actions"><button type="button" className="is-danger" onClick={() => setConfirmAction({ type: 'delete-review', id: review.id })}>删除</button><span /><button type="button" onClick={cancelReviewEdit}>取消</button><button className="is-primary" type="submit" disabled={!reviewEditor.title.trim() || (reviewEditor.status !== REVIEW_STATUS_PENDING && !reviewEditor.action.trim())}>保存</button></div>}
+                        {confirmAction?.type === 'delete-review' && confirmAction.id === review.id ? <div className="inline-confirm review-delete-confirm"><span>确定归档这条复盘吗？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteReview(review.id)}>归档</button></div> : <div className="review-editor-actions"><button type="button" className="is-danger" onClick={() => setConfirmAction({ type: 'delete-review', id: review.id })}>归档</button><span /><button type="button" onClick={cancelReviewEdit}>取消</button><button className="is-primary" type="submit" disabled={!reviewEditor.title.trim() || (reviewEditor.status !== REVIEW_STATUS_PENDING && !reviewEditor.action.trim())}>保存</button></div>}
                       </form>
                     ) : (
                       <>
@@ -985,13 +1043,13 @@ export function App() {
                         <small>{formatNoteTime(note.noteUpdatedAt || note.noteCreatedAt)}</small>
                       </button>
                       {confirmAction?.type === 'delete-note' && confirmAction.id === note.id ? (
-                        <div className="inline-confirm note-delete-confirm"><span>确定删除这条笔记？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteNote(note.id)}>删除</button></div>
+                        <div className="inline-confirm note-delete-confirm"><span>确定归档这条笔记？</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => deleteNote(note.id)}>归档</button></div>
                       ) : (
                         <div className="note-card-actions">
                           <button type="button" className={note.notePinned ? 'is-pinned' : ''} onClick={() => pinNote(note.id)}><PushPin size={14} weight={note.notePinned ? 'fill' : 'regular'} />{note.notePinned ? '取消置顶' : '置顶'}</button>
                           <button type="button" disabled={linkedIdea} onClick={() => noteToIdeas(note.id)}>{linkedIdea ? '已转想法' : '转为想法'}</button>
                           <button type="button" disabled={linkedToday} onClick={() => noteToToday(note.id)}>{linkedToday ? '已加入今天' : '加入今天'}</button>
-                          <button className="is-danger" type="button" aria-label={`删除笔记：${noteDisplayTitle(note)}`} onClick={() => setConfirmAction({ type: 'delete-note', id: note.id })}><Trash size={14} /></button>
+                          <button className="is-danger" type="button" aria-label={`归档笔记：${noteDisplayTitle(note)}`} onClick={() => setConfirmAction({ type: 'delete-note', id: note.id })}><Trash size={14} /></button>
                         </div>
                       )}
                     </article>

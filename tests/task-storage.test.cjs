@@ -79,6 +79,7 @@ test('uses in-app confirmation controls instead of blocking native dialogs', () 
 
 test('automatically restores cloud data and removes manual overwrite directions', () => {
   const hook = fs.readFileSync(path.join(__dirname, '..', 'src', 'use-cloud-sync.js'), 'utf8')
+  const model = fs.readFileSync(path.join(__dirname, '..', 'src', 'sync-model.js'), 'utf8')
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
   const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8')
   const preload = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8')
@@ -89,5 +90,9 @@ test('automatically restores cloud data and removes manual overwrite directions'
   assert.match(preload, /forceCloudRestore/)
   assert.doesNotMatch(hook, /DESKTOP_RECOVERY_KEY_PREFIX/)
   assert.doesNotMatch(app, /本机数据 → 云端|云端数据 → 本机/)
-  assert.match(app, /自动同步已开启/)
+  assert.match(app, /云端保护已开启/)
+  assert.match(app, /按任务日期删除云端数据/)
+  assert.match(hook, /previewCloudDeleteRange/)
+  assert.match(hook, /deleteCloudDateRange/)
+  assert.match(model, /Missing local IDs are never inferred as deletions/)
 })

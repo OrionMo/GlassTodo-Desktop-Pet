@@ -77,6 +77,28 @@ h1 { margin: 0; font-size: 38px; line-height: 1; letter-spacing: -.04em; font-we
 .cloud-recovery-confirm > span:last-child { display: flex; justify-content: flex-end; gap: 6px; }
 .cloud-recovery-confirm button { height: 27px; border: 1px solid rgba(112,132,156,.16); border-radius: 8px; padding: 0 9px; color: #6e7a89; background: rgba(255,255,255,.55); font-size: 9px; cursor: pointer; }
 .cloud-recovery-confirm button.is-primary { border-color: transparent; color: white; background: #327be1; }
+.cloud-advanced { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(112,132,156,.1); }
+.cloud-advanced-toggle { height: 28px; display: flex; align-items: center; justify-content: space-between; border: 0; padding: 0 2px; color: #66758a; background: transparent; font-size: 10px; font-weight: 590; cursor: pointer; }
+.cloud-advanced-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cloud-delete-panel { display: grid; gap: 9px; padding: 10px; border: 1px solid rgba(169,105,67,.16); border-radius: 12px; background: rgba(255,247,239,.56); }
+.cloud-delete-panel > span { display: grid; gap: 3px; }
+.cloud-delete-panel > span strong { color: #725440; font-size: 10px; }
+.cloud-delete-panel > span small { color: #8c796c; font-size: 9px; line-height: 1.45; }
+.cloud-delete-dates { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: end; }
+.cloud-delete-dates label { min-width: 0; display: grid; gap: 3px; color: #8a776a; font-size: 8px; }
+.cloud-delete-dates input { min-width: 0; width: 100%; height: 29px; border: 1px solid rgba(149,112,87,.18); border-radius: 8px; padding: 0 6px; color: #5f5148; background: rgba(255,255,255,.64); font-size: 9px; }
+.cloud-delete-dates button, .cloud-delete-start { height: 29px; border: 1px solid rgba(165,101,65,.18); border-radius: 8px; padding: 0 9px; color: #98603e; background: rgba(255,239,226,.7); font-size: 9px; cursor: pointer; }
+.cloud-delete-dates button:disabled { opacity: .55; cursor: default; }
+.cloud-delete-error { margin: 0; color: #a04e48; font-size: 9px; }
+.cloud-delete-preview { display: grid; gap: 7px; color: #735d4e; font-size: 9px; }
+.cloud-delete-preview > strong { font-size: 10px; }
+.cloud-delete-preview > ul { max-height: 92px; display: grid; gap: 4px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.cloud-delete-preview li { display: grid; grid-template-columns: 66px minmax(0,1fr); gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-delete-preview li span { color: #9a8677; }
+.cloud-delete-confirm { display: grid; gap: 7px; padding: 8px; border: 1px solid rgba(176,75,67,.17); border-radius: 9px; color: #864f4a; background: rgba(255,239,236,.72); line-height: 1.4; }
+.cloud-delete-confirm > span:last-child { display: flex; justify-content: flex-end; gap: 6px; }
+.cloud-delete-confirm button { height: 27px; border: 1px solid rgba(112,132,156,.15); border-radius: 8px; padding: 0 9px; color: #6e7887; background: rgba(255,255,255,.58); font-size: 9px; cursor: pointer; }
+.cloud-delete-confirm button.is-danger { border-color: transparent; color: white; background: #c9544c; }
 .cloud-auth-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 7px; }
 .cloud-auth-form input { min-width: 0; height: 33px; border: 1px solid rgba(112,132,156,.16); border-radius: 10px; outline: 0; padding: 0 9px; color: #344257; background: rgba(255,255,255,.58); font-size: 10px; }
 .cloud-auth-form input:focus { border-color: rgba(45,117,219,.38); box-shadow: 0 0 0 3px rgba(45,117,219,.07); }
@@ -398,4 +420,5 @@ h1 { margin: 0; font-size: 38px; line-height: 1; letter-spacing: -.04em; font-we
 .window-close-button:focus-visible, .move-task-button:focus-visible { outline: 3px solid rgba(35,128,255,.32); outline-offset: 2px; }
 @keyframes task-reminder-highlight { 0%, 100% { box-shadow: 0 0 0 rgba(35,128,255,0); } 50% { box-shadow: 0 0 0 4px rgba(35,128,255,.16), 0 8px 20px rgba(35,128,255,.12); } }
 @media (max-width: 520px) { body { background-attachment: fixed; } .stage { min-height: 100dvh; display: block; padding: 0; } .stage .panel-wrap, .stage .todo-window { width: 100%; min-height: 100dvh; } .todo-window { padding: 28px 20px 0; border: 0; border-radius: 0; box-shadow: none; } .todo-header { margin-inline: 6px; } h1 { font-size: 34px; } time { font-size: 15px; } .header-meta { gap: 4px; } .cloud-panel { margin-top: -5px; } .cloud-auth-form { grid-template-columns: 1fr; } .cloud-auth-form > button[type="submit"] { width: 100%; } .completed-shelf { margin-inline: -20px; } .task-row { font-size: 17px; } .task-edit-form { grid-template-columns: minmax(0, 1fr); } .task-edit-deadline-fields { grid-template-columns: minmax(0, 1fr); } .task-edit-actions { justify-content: flex-start; } }
+@media (max-width: 520px) { .cloud-delete-dates { grid-template-columns: 1fr 1fr; } .cloud-delete-dates button { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }

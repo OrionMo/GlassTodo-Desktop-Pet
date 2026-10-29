@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloudClient, cloudConfigured } from './cloud-client.js'
-import { captureLocalChanges, clearPending, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from './sync-model.js'
+import { captureLocalChanges, clearPending, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from './sync-model.js'
 
 const SYNC_STATE_PREFIX = 'glass-todo.cloud-sync.v1.'
 const BACKUP_PREFIX = 'glass-todo.pre-cloud-backup.'
@@ -273,5 +273,69 @@ export function useCloudSync(tasks, setTasks) {
     setMessage('已退出，当前设备仍保留本地数据')
   }, [syncNow])
 
-  return { configured: cloudConfigured, session, status, message, signIn, signUp, signOut, syncNow }
+  const previewCloudDeleteRange = useCallback(async (startDate, endDate) => {
+    const user = session?.user
+    if (!cloudClient || !user) return { error: new Error('请先登录云同步账号') }
+    try {
+      const remoteRows = await fetchRemoteRows(user.id)
+      const rows = liveRowsInTaskDateRange(remoteRows, startDate, endDate)
+      return {
+        count: rows.length,
+        items: rows.slice(0, 6).map((row) => ({ id: row.id, title: row.task_data?.title || '未命名任务', date: row.task_data?.date })),
+      }
+    } catch (error) {
+      return { error }
+    }
+  }, [fetchRemoteRows, session])
+
+  const deleteCloudDateRange = useCallback(async (startDate, endDate) => {
+    const user = session?.user
+    if (!cloudClient || !user) return { error: new Error('请先登录云同步账号') }
+    if (syncingRef.current) return { error: new Error('正在同步，请稍后再试') }
+    syncingRef.current = true
+    setStatus('syncing')
+    setMessage('正在执行高级云端删除…')
+    try {
+      const remoteRows = await fetchRemoteRows(user.id)
+      const rows = liveRowsInTaskDateRange(remoteRows, startDate, endDate)
+      if (rows.length === 0) {
+        setStatus('synced')
+        setMessage('所选日期范围没有可删除的云端任务')
+        return { count: 0, items: [] }
+      }
+
+      backupLocalTasks(tasksRef.current)
+      const deletedAt = new Date().toISOString()
+      const tombstones = rows.map((row) => ({
+        user_id: user.id,
+        id: String(row.id),
+        task_data: null,
+        updated_at: deletedAt,
+        deleted_at: deletedAt,
+      }))
+      const { error } = await cloudClient.from('todo_items').upsert(tombstones, { onConflict: 'user_id,id' })
+      if (error) throw error
+
+      const verifiedRows = await fetchRemoteRows(user.id)
+      const merged = mergeRemoteRows(tasksRef.current, stateRef.current, verifiedRows)
+      stateRef.current = merged.state
+      writeState(stateRef.current)
+      tasksRef.current = merged.tasks
+      setTasks(merged.tasks)
+      setStatus('synced')
+      setMessage(`已删除 ${rows.length} 条云端任务 · 本机备份已保存`)
+      return {
+        count: rows.length,
+        items: rows.slice(0, 6).map((row) => ({ id: row.id, title: row.task_data?.title || '未命名任务', date: row.task_data?.date })),
+      }
+    } catch (error) {
+      setStatus(navigator.onLine ? 'error' : 'offline')
+      setMessage(navigator.onLine ? `删除失败：${error.message}` : '当前离线，未执行云端删除')
+      return { error }
+    } finally {
+      syncingRef.current = false
+    }
+  }, [fetchRemoteRows, session, setTasks])
+
+  return { configured: cloudConfigured, session, status, message, signIn, signUp, signOut, syncNow, previewCloudDeleteRange, deleteCloudDateRange }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { authoritativeRows, captureLocalChanges, clearPending, createSyncState, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, mergeRemoteRows, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from '../src/sync-model.js'
+import { authoritativeRows, captureLocalChanges, clearPending, createSyncState, hasOnlyDemoTasks, ignoreDemoOnlyRemoteRows, liveRowsInTaskDateRange, mergeRemoteRows, normalizeSyncState, pendingRows, prepareInitialMerge, shouldProtectLocalSnapshot } from '../src/sync-model.js'
 
 const NOW = '2026-09-28T10:00:00.000Z'
 
@@ -42,14 +42,49 @@ test('protects against an unexpected mass disappearance but allows one ordinary 
   assert.equal(shouldProtectLocalSnapshot(Array.from({ length: 9 }, (_, index) => ({ id: `real-${index}`, title: '保留' })), state), false)
 })
 
-test('a local deletion becomes a tombstone instead of erasing the full list', () => {
+test('a missing local task never becomes an inferred cloud deletion', () => {
   const initial = createSyncState('user-1')
   initial.records.a = { hash: JSON.stringify({ id: 'a', title: 'A' }), updatedAt: NOW, deletedAt: null }
   initial.records.b = { hash: JSON.stringify({ id: 'b', title: 'B' }), updatedAt: NOW, deletedAt: null }
   const changed = captureLocalChanges([{ id: 'b', title: 'B' }], initial, '2026-09-28T10:01:00.000Z')
-  assert.equal(changed.pending.a.operation, 'delete')
-  assert.equal(changed.pending.b, undefined)
-  assert.equal(pendingRows(changed, 'user-1')[0].task_data, null)
+  assert.deepEqual(changed.pending, {})
+  assert.equal(changed.records.a.deletedAt, null)
+})
+
+test('a stale local copy cannot resurrect an explicitly deleted cloud row', () => {
+  const state = createSyncState('user-1')
+  state.records.a = { hash: null, updatedAt: NOW, deletedAt: NOW }
+  const changed = captureLocalChanges([{ id: 'a', title: '旧副本' }], state, '2026-09-28T10:01:00.000Z')
+  assert.deepEqual(changed.pending, {})
+  assert.equal(changed.records.a.deletedAt, NOW)
+})
+
+test('an upgrade discards legacy pending deletes before they can reach the cloud', () => {
+  const state = createSyncState('user-1')
+  state.pending.deleted = { operation: 'delete', updatedAt: NOW }
+  state.pending.edited = { operation: 'upsert', task: { id: 'edited', title: '保留修改' }, updatedAt: NOW }
+
+  const normalized = normalizeSyncState(state, 'user-1')
+  assert.equal(normalized.pending.deleted, undefined)
+  assert.deepEqual(pendingRows(normalized, 'user-1'), [{
+    user_id: 'user-1',
+    id: 'edited',
+    task_data: { id: 'edited', title: '保留修改' },
+    updated_at: NOW,
+    deleted_at: null,
+  }])
+})
+
+test('advanced cloud deletion selects only live tasks inside the inclusive task-date range', () => {
+  const rows = [
+    { id: 'before', task_data: { id: 'before', title: '之前', date: '2026-10-01' }, deleted_at: null },
+    { id: 'start', task_data: { id: 'start', title: '开始', date: '2026-10-02' }, deleted_at: null },
+    { id: 'end', task_data: { id: 'end', title: '结束', date: '2026-10-03' }, deleted_at: null },
+    { id: 'no-date', task_data: { id: 'no-date', title: '无日期' }, deleted_at: null },
+    { id: 'deleted', task_data: null, deleted_at: NOW },
+  ]
+  assert.deepEqual(liveRowsInTaskDateRange(rows, '2026-10-02', '2026-10-03').map((row) => row.id), ['start', 'end'])
+  assert.deepEqual(liveRowsInTaskDateRange(rows, '2026-10-04', '2026-10-03'), [])
 })
 
 test('newer pending local edits are not overwritten by an older remote row', () => {
@@ -66,7 +101,7 @@ test('a stale clean device record never blocks the cloud copy', () => {
   assert.equal(result.tasks[0].title, '电脑新标题')
 })
 
-test('authoritative upload includes local tasks and tombstones remote-only tasks', () => {
+test('authoritative upload never tombstones remote-only tasks', () => {
   const rows = authoritativeRows(
     [{ id: 'local', title: '电脑数据' }],
     [{ id: 'local', task_data: { id: 'local', title: '旧数据' } }, { id: 'remote-only', task_data: { id: 'remote-only', title: '旧任务' } }],
@@ -75,7 +110,6 @@ test('authoritative upload includes local tasks and tombstones remote-only tasks
   )
   assert.deepEqual(rows, [
     { user_id: 'user-1', id: 'local', task_data: { id: 'local', title: '电脑数据' }, updated_at: NOW, deleted_at: null },
-    { user_id: 'user-1', id: 'remote-only', task_data: null, updated_at: NOW, deleted_at: NOW },
   ])
 })
 

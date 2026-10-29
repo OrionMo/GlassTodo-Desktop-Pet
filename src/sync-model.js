@@ -44,11 +44,16 @@ export function shouldProtectLocalSnapshot(tasks, currentState) {
 
 export function normalizeSyncState(value, userId) {
   if (!value || value.version !== SYNC_STATE_VERSION || value.userId !== userId) return createSyncState(userId)
+  const pending = value.pending && typeof value.pending === 'object'
+    ? Object.fromEntries(Object.entries(value.pending).filter(([, change]) => change?.operation === 'upsert'))
+    : {}
   return {
     version: SYNC_STATE_VERSION,
     userId,
     records: value.records && typeof value.records === 'object' ? value.records : {},
-    pending: value.pending && typeof value.pending === 'object' ? value.pending : {},
+    // Older builds inferred deletion when a local ID disappeared. Discard any
+    // queued legacy delete so an upgrade cannot erase the durable cloud copy.
+    pending,
   }
 }
 
@@ -57,28 +62,45 @@ export function captureLocalChanges(tasks, currentState, now = new Date().toISOS
   if (shouldProtectLocalSnapshot(tasks, state)) return state
   const records = { ...state.records }
   const pending = { ...state.pending }
-  const currentIds = new Set()
 
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (!task?.id) continue
     const id = String(task.id)
     const hash = taskHash(task)
     const previous = records[id]
-    currentIds.add(id)
 
-    if (!previous || previous.hash !== hash || previous.deletedAt) {
+    // A cloud tombstone is authoritative. A stale local copy must not recreate
+    // content that was deliberately removed through Advanced cloud management.
+    if (previous?.deletedAt) continue
+
+    if (!previous || previous.hash !== hash) {
       records[id] = { hash, updatedAt: now, deletedAt: null }
       pending[id] = { operation: 'upsert', task, updatedAt: now }
     }
   }
 
-  for (const [id, previous] of Object.entries(records)) {
-    if (currentIds.has(id) || previous.deletedAt) continue
-    records[id] = { hash: null, updatedAt: now, deletedAt: now }
-    pending[id] = { operation: 'delete', updatedAt: now }
-  }
-
+  // Missing local IDs are never inferred as deletions. Disk cleanup, a partial
+  // read, or cleared browser storage must not erase the durable cloud copy.
   return { ...state, records, pending }
+}
+
+function validDateLabel(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return null
+  const [year, month, day] = String(value).split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return String(value)
+}
+
+export function liveRowsInTaskDateRange(remoteRows, startDate, endDate) {
+  const start = validDateLabel(startDate)
+  const end = validDateLabel(endDate)
+  if (!start || !end || start > end) return []
+  return (Array.isArray(remoteRows) ? remoteRows : []).filter((row) => {
+    if (row?.deleted_at || !row?.task_data) return false
+    const taskDate = validDateLabel(row.task_data.date)
+    return Boolean(taskDate && taskDate >= start && taskDate <= end)
+  })
 }
 
 export function prepareInitialMerge(localTasks, remoteRows, userId, now = new Date().toISOString()) {
@@ -154,31 +176,22 @@ export function mergeRemoteRows(localTasks, currentState, remoteRows, now = new 
 
 export function authoritativeRows(localTasks, remoteRows, userId, now = new Date().toISOString()) {
   const local = (Array.isArray(localTasks) ? localTasks : []).filter((task) => task?.id)
-  const localIds = new Set(local.map((task) => String(task.id)))
-  const rows = local.map((task) => ({
+  return local.map((task) => ({
     user_id: userId,
     id: String(task.id),
     task_data: task,
     updated_at: now,
     deleted_at: null,
   }))
-
-  for (const row of Array.isArray(remoteRows) ? remoteRows : []) {
-    const id = String(row.id)
-    if (localIds.has(id)) continue
-    rows.push({ user_id: userId, id, task_data: null, updated_at: now, deleted_at: now })
-  }
-
-  return rows
 }
 
 export function pendingRows(state, userId) {
-  return Object.entries(state?.pending || {}).map(([id, change]) => ({
+  return Object.entries(state?.pending || {}).filter(([, change]) => change?.operation === 'upsert').map(([id, change]) => ({
     user_id: userId,
     id,
-    task_data: change.operation === 'delete' ? null : change.task,
+    task_data: change.task,
     updated_at: change.updatedAt,
-    deleted_at: change.operation === 'delete' ? change.updatedAt : null,
+    deleted_at: null,
   }))
 }
 
