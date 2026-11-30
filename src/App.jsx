@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowClockwise, ArrowRight, CalendarBlank, CaretDown, CheckCircle, Cloud, CloudCheck, CloudSlash, Clock, Coffee, Flag, ListChecks, MagnifyingGlass, NotePencil, PencilSimple, Play, PushPin, SignOut, Target, Trash, WarningCircle } from '@phosphor-icons/react'
 import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
 import { useCloudSync } from './use-cloud-sync.js'
+import { GlassSelect } from './GlassSelect.jsx'
+import { ReminderTimePicker } from './ReminderTimePicker.jsx'
 
 const seedTitles = ['整理会议资料', '回复客户邮件', '完成产品方案初稿']
 const TASK_REMINDER_CHECK_MS = 15 * 1000
@@ -104,6 +106,8 @@ export function App() {
   const [launcherDragging, setLauncherDragging] = useState(false)
   const suppressClick = useRef(false)
   const highlightTimer = useRef(null)
+  const daySwitcherRef = useRef(null)
+  const ideaModeSwitcherRef = useRef(null)
   const isIdeas = selectedDay === 'ideas'
   const isNotebook = isIdeas && ideaMode === 'notes'
   const isDeadlines = selectedDay === 'deadlines'
@@ -118,6 +122,45 @@ export function App() {
   const activeHabitProgress = activeHabit ? habitProgress(activeHabit, dateLabel(0)) : null
   const reviewItems = useMemo(() => tasks.filter((task) => !task?.cloudArchived && reviewMatchesFilter(task, reviewFilter)).sort((left, right) => (right.reviewLastOccurredAt || right.reviewDate || '').localeCompare(left.reviewLastOccurredAt || left.reviewDate || '')), [tasks, reviewFilter])
   const reviewCount = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === REVIEW_BUCKET).length, [tasks])
+
+  function moveLens(rail, button, kind) {
+    if (!rail || !button) return
+    rail.style.setProperty(`--${kind}-x`, `${button.offsetLeft}px`)
+    rail.style.setProperty(`--${kind}-width`, `${button.offsetWidth}px`)
+    rail.dataset[`${kind}Ready`] = 'true'
+  }
+
+  function moveDayLens(button, kind) {
+    moveLens(daySwitcherRef.current, button, kind)
+  }
+
+  useLayoutEffect(() => {
+    const rail = daySwitcherRef.current
+    if (!rail) return undefined
+    const update = () => {
+      moveDayLens(rail.querySelector('button.is-selected'), 'selected')
+      const hovered = rail.querySelector('button:hover')
+      if (hovered) moveDayLens(hovered, 'hover')
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [selectedDay])
+
+  useLayoutEffect(() => {
+    const rail = ideaModeSwitcherRef.current
+    if (!rail) return undefined
+    const update = () => {
+      moveLens(rail, rail.querySelector('button.is-selected'), 'selected')
+      const hovered = rail.querySelector('button:hover')
+      if (hovered) moveLens(rail, hovered, 'hover')
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [isIdeas, ideaMode])
   const noteTasks = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === NOTE_BUCKET), [tasks])
   const noteItems = useMemo(() => noteTasks.filter((note) => noteMatchesQuery(note, noteQuery)).sort(compareNotes), [noteTasks, noteQuery])
 
@@ -773,13 +816,14 @@ export function App() {
       )}
       {isDesktop && reminderVisible && <button type="button" className="reminder-toast" onClick={openReminder}><span className="reminder-dot" aria-hidden="true" /><span className="reminder-copy"><strong>{reminderState.reminder?.kind === 'task' ? reminderState.reminder.taskTitle : '看看今日待办'}</strong><small>{reminderState.reminder?.kind === 'task' ? `${reminderState.reminder.time} · 点击打开` : '点击立即打开'}</small></span></button>}
       <div className={`panel-wrap ${panelOpen ? 'is-visible' : ''}`}>
+        {isDesktop && <div className="glass-backdrop" aria-hidden="true" />}
         <section className={`todo-window ${isIdeas ? 'is-ideas' : ''} ${isDeadlines ? 'is-deadlines' : ''} ${isHabits ? 'is-habits' : ''} ${isReviews ? 'is-reviews' : ''}`} aria-label="毛玻璃待办清单">
           {isDesktop && <button type="button" className="window-close-button" aria-label="关闭 GlassTodo" title="关闭 GlassTodo" onClick={() => window.desktopAPI.quit()}>×</button>}
           <header className="todo-header">
             <div className="title-line"><h1>{isIdeas ? '想法' : isDeadlines ? 'DDL' : isHabits ? '习惯/计划' : isReviews ? '复盘' : '待办'}</h1><span className="active-count">{isHabits ? (activeHabit ? 1 : 0) : isReviews ? reviewCount : isNotebook ? noteTasks.length : active.length}</span></div>
             <div className="header-meta">
               {isIdeas ? <span className="mode-label">{isNotebook ? '轻量笔记本' : '随手记录'}</span> : isDeadlines ? <span className="mode-label">按截止日期排序</span> : isHabits ? <span className="mode-label">一次专注一个</span> : isReviews ? <span className="mode-label">问题变成行动</span> : <time dateTime={selectedDate}>{selectedDate}</time>}
-              <span className="version-label">v7.16.0 · Sync</span>
+              <span className="version-label">v7.17.2 · Sync</span>
               <button type="button" className={`cloud-status-button is-${cloud.status}`} aria-expanded={syncPanelOpen} onClick={() => setSyncPanelOpen((value) => !value)}>{cloudIcon()}<span>{cloud.session ? '已连接' : '云同步'}</span></button>
             </div>
           </header>
@@ -834,20 +878,20 @@ export function App() {
             </section>
           )}
 
-          <nav className="day-switcher" aria-label="待办列表">
-            <button type="button" className={selectedDay === 'today' ? 'is-selected' : ''} aria-pressed={selectedDay === 'today'} onClick={() => selectList('today')}>今天</button>
-            <button type="button" className={selectedDay === 'tomorrow' ? 'is-selected' : ''} aria-pressed={selectedDay === 'tomorrow'} onClick={() => selectList('tomorrow')}>明天</button>
-            <button type="button" className={isIdeas ? 'is-selected' : ''} aria-pressed={isIdeas} onClick={() => selectList('ideas')}>想法</button>
-            <button type="button" className={isDeadlines ? 'is-selected' : ''} aria-pressed={isDeadlines} onClick={() => selectList('deadlines')}>DDL</button>
-            <button type="button" className={`habit-tab ${isHabits ? 'is-selected' : ''}`} aria-pressed={isHabits} onClick={() => selectList('habits')}>习惯/计划</button>
-            <button type="button" className={isReviews ? 'is-selected' : ''} aria-pressed={isReviews} onClick={() => selectList('reviews')}>复盘</button>
+          <nav className="day-switcher" ref={daySwitcherRef} aria-label="待办列表" onMouseLeave={() => { if (daySwitcherRef.current) daySwitcherRef.current.dataset.hoverReady = 'false' }}>
+            <button type="button" className={selectedDay === 'today' ? 'is-selected' : ''} aria-pressed={selectedDay === 'today'} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('today')}>今天</button>
+            <button type="button" className={selectedDay === 'tomorrow' ? 'is-selected' : ''} aria-pressed={selectedDay === 'tomorrow'} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('tomorrow')}>明天</button>
+            <button type="button" className={isIdeas ? 'is-selected' : ''} aria-pressed={isIdeas} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('ideas')}>想法</button>
+            <button type="button" className={isDeadlines ? 'is-selected' : ''} aria-pressed={isDeadlines} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('deadlines')}>DDL</button>
+            <button type="button" className={`habit-tab ${isHabits ? 'is-selected' : ''}`} aria-pressed={isHabits} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('habits')}>习惯/计划</button>
+            <button type="button" className={isReviews ? 'is-selected' : ''} aria-pressed={isReviews} onMouseEnter={(event) => moveDayLens(event.currentTarget, 'hover')} onClick={() => selectList('reviews')}>复盘</button>
           </nav>
 
           {isIdeas && (
             <>
-              <nav className="idea-mode-switch" aria-label="想法内容类型">
-                <button type="button" className={ideaMode === 'ideas' ? 'is-selected' : ''} aria-pressed={ideaMode === 'ideas'} onClick={() => switchIdeaMode('ideas')}>想法</button>
-                <button type="button" className={ideaMode === 'notes' ? 'is-selected' : ''} aria-pressed={ideaMode === 'notes'} onClick={() => switchIdeaMode('notes')}>笔记</button>
+              <nav className="idea-mode-switch" ref={ideaModeSwitcherRef} aria-label="想法内容类型" onMouseLeave={() => { if (ideaModeSwitcherRef.current) ideaModeSwitcherRef.current.dataset.hoverReady = 'false' }}>
+                <button type="button" className={ideaMode === 'ideas' ? 'is-selected' : ''} aria-pressed={ideaMode === 'ideas'} onMouseEnter={(event) => moveLens(ideaModeSwitcherRef.current, event.currentTarget, 'hover')} onClick={() => switchIdeaMode('ideas')}>想法</button>
+                <button type="button" className={ideaMode === 'notes' ? 'is-selected' : ''} aria-pressed={ideaMode === 'notes'} onMouseEnter={(event) => moveLens(ideaModeSwitcherRef.current, event.currentTarget, 'hover')} onClick={() => switchIdeaMode('notes')}>笔记</button>
               </nav>
               {!isNotebook && <nav className="idea-filter" aria-label="想法分类">
                 <button type="button" className={ideaFilter === IDEA_FILTER_ALL ? 'is-selected' : ''} aria-pressed={ideaFilter === IDEA_FILTER_ALL} onClick={() => setIdeaFilter(IDEA_FILTER_ALL)}>全部</button>
@@ -864,7 +908,7 @@ export function App() {
                   <div className="habit-focus-top">
                     <span className="habit-focus-icon"><Target size={22} weight="duotone" /></span>
                     <span className="habit-focus-copy"><small>当前专注</small><strong>{activeHabit.title}</strong><span>{habitMinimumLabel(activeHabit.habitMinimum)}</span></span>
-                    <button className="habit-icon-button" type="button" aria-label={`编辑习惯/计划：${activeHabit.title}`} title="编辑" onClick={() => editHabit(activeHabit)}><PencilSimple size={16} /></button>
+                    <button className="habit-icon-button" type="button" aria-label={`编辑习惯/计划：${activeHabit.title}`} title="编辑" onClick={() => editHabit(activeHabit)}><PencilSimple size={15} /></button>
                   </div>
                   <div className="habit-cycle-row"><span>第 {activeHabitProgress.cycleDay} / {activeHabitProgress.durationDays} 天</span><span>至 {activeHabitProgress.endDate}</span></div>
                   <div className="habit-progress-track" aria-label={`周期进度 ${activeHabitProgress.progressPercent}%`}><span style={{ width: `${activeHabitProgress.progressPercent}%` }} /></div>
@@ -889,11 +933,11 @@ export function App() {
                 <input aria-label="习惯/计划名称" value={habitName} onChange={(event) => setHabitName(event.target.value)} placeholder="例如：阅读或完成作品集" />
                 <div className="habit-minimum-row">
                   <input type={habitMinimumUnit === HABIT_MINIMUM_UNIT_CUSTOM ? 'text' : 'number'} min={habitMinimumUnit === HABIT_MINIMUM_UNIT_CUSTOM ? undefined : '0.1'} step={habitMinimumUnit === HABIT_MINIMUM_UNIT_CUSTOM ? undefined : '0.1'} aria-label="习惯/计划最低完成标准" value={habitMinimum} onChange={(event) => setHabitMinimum(event.target.value)} placeholder={habitMinimumUnit === HABIT_MINIMUM_UNIT_CUSTOM ? '例如：完成一章' : '例如：25'} />
-                  <label><span>单位</span><select aria-label="选择最低完成标准单位" value={habitMinimumUnit} onChange={(event) => setHabitMinimumUnit(event.target.value)}><option value={HABIT_MINIMUM_UNIT_MINUTES}>分钟</option><option value={HABIT_MINIMUM_UNIT_HOURS}>小时</option><option value={HABIT_MINIMUM_UNIT_CUSTOM}>自定义</option></select></label>
+                  <label><span>单位</span><GlassSelect label="选择最低完成标准单位" value={habitMinimumUnit} onChange={setHabitMinimumUnit} options={[[HABIT_MINIMUM_UNIT_MINUTES, '分钟'], [HABIT_MINIMUM_UNIT_HOURS, '小时'], [HABIT_MINIMUM_UNIT_CUSTOM, '自定义']]} /></label>
                 </div>
                 <div className="habit-form-options">
-                  <label><span>执行周期</span><select aria-label="选择习惯/计划执行周期" value={habitDuration} onChange={(event) => setHabitDuration(event.target.value)}><option value="30">30 天</option><option value="45">45 天</option><option value="60">60 天</option></select></label>
-                  <label><span>每周目标</span><select aria-label="选择每周目标次数" value={habitWeeklyTarget} onChange={(event) => setHabitWeeklyTarget(event.target.value)}>{Array.from({ length: 7 }, (_, index) => <option value={index + 1} key={index + 1}>{index + 1} 次</option>)}</select></label>
+                  <label><span>执行周期</span><GlassSelect label="选择习惯/计划执行周期" value={habitDuration} onChange={(value) => setHabitDuration(String(value))} options={[['30', '30 天'], ['45', '45 天'], ['60', '60 天']]} /></label>
+                  <label><span>每周目标</span><GlassSelect label="选择每周目标次数" value={habitWeeklyTarget} onChange={(value) => setHabitWeeklyTarget(String(value))} options={Array.from({ length: 7 }, (_, index) => [String(index + 1), `${index + 1} 次`])} /></label>
                   <button type="submit" disabled={!habitName.trim() || !formatHabitMinimum(habitMinimum, habitMinimumUnit)}>{editingHabitId ? '保存' : '添加'}</button>
                 </div>
               </form>
@@ -954,8 +998,8 @@ export function App() {
                         <input aria-label="编辑问题标题" value={reviewEditor.title} onChange={(event) => setReviewEditor((current) => ({ ...current, title: event.target.value }))} placeholder="发生了什么？" />
                         <textarea aria-label="问题发生场景" value={reviewEditor.scene} onChange={(event) => setReviewEditor((current) => ({ ...current, scene: event.target.value }))} placeholder="当时的具体场景（可选）" rows="2" />
                         <div className="review-editor-selects">
-                          <label><span>主要原因</span><select aria-label="选择问题原因分类" value={reviewEditor.category} onChange={(event) => setReviewEditor((current) => ({ ...current, category: event.target.value }))}>{REVIEW_CATEGORIES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-                          <label><span>当前状态</span><select aria-label="选择复盘状态" value={reviewEditor.status} onChange={(event) => setReviewEditor((current) => ({ ...current, status: event.target.value }))}>{REVIEW_STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+                          <label><span>主要原因</span><GlassSelect label="选择问题原因分类" value={reviewEditor.category} onChange={(value) => setReviewEditor((current) => ({ ...current, category: value }))} options={REVIEW_CATEGORIES} /></label>
+                          <label><span>当前状态</span><GlassSelect label="选择复盘状态" value={reviewEditor.status} onChange={(value) => setReviewEditor((current) => ({ ...current, status: value }))} options={REVIEW_STATUSES} /></label>
                         </div>
                         <textarea aria-label="问题根本原因" value={reviewEditor.cause} onChange={(event) => setReviewEditor((current) => ({ ...current, cause: event.target.value }))} placeholder="为什么会发生？" rows="2" />
                         <textarea aria-label="下次改进行动" value={reviewEditor.action} onChange={(event) => setReviewEditor((current) => ({ ...current, action: event.target.value }))} placeholder="下次怎么做？写成一条可执行行动" rows="2" />
@@ -985,14 +1029,14 @@ export function App() {
                               </form> : <>
                                 <time dateTime={feedback.createdDate}>{feedback.createdDate}</time>
                                 <p>{feedback.text}</p>
-                                <button className="review-feedback-edit-button" type="button" aria-label={`编辑回评：${feedback.text}`} onClick={() => beginReviewFeedbackEdit(review.id, feedback)}><PencilSimple size={13} /></button>
+                                <button className="review-feedback-edit-button" type="button" aria-label={`编辑回评：${feedback.text}`} onClick={() => beginReviewFeedbackEdit(review.id, feedback)}><PencilSimple size={15} /></button>
                               </>}
                             </div>
                           })}
                         </div>}
                         <div className="review-card-actions">
                           <button type="button" onClick={() => repeatReview(review.id)}>再次发生 +1</button>
-                          <button type="button" onClick={() => editReview(review)}><PencilSimple size={14} />复盘</button>
+                          <button type="button" onClick={() => editReview(review)}><PencilSimple size={15} />复盘</button>
                           <button type="button" disabled={isFeedbacking} onClick={() => beginReviewFeedback(review.id)}>{isFeedbacking ? '正在回评' : '回评'}</button>
                           {review.reviewAction && <>
                             <button type="button" disabled={linkedToday} onClick={() => reviewActionToToday(review.id)}>{linkedToday ? '已加入今天' : '加入今天'}</button>
@@ -1022,7 +1066,7 @@ export function App() {
                   <div className="note-editor-top">
                     <span>{noteDraft.noteContent.trim() ? '正在自动保存' : '输入正文后自动保存'}</span>
                     <span className="note-editor-actions">
-                      <button type="button" className={noteDraft.notePinned ? 'is-pinned' : ''} aria-label={noteDraft.notePinned ? '取消置顶笔记' : '置顶笔记'} title={noteDraft.notePinned ? '取消置顶' : '置顶'} onClick={() => pinNote(noteDraft.id)}><PushPin size={15} weight={noteDraft.notePinned ? 'fill' : 'regular'} /></button>
+                      <button type="button" className={noteDraft.notePinned ? 'is-pinned' : ''} aria-label={noteDraft.notePinned ? '取消置顶笔记' : '置顶笔记'} title={noteDraft.notePinned ? '取消置顶' : '置顶'} onClick={() => pinNote(noteDraft.id)}><PushPin size={14} weight={noteDraft.notePinned ? 'fill' : 'regular'} /></button>
                       <button type="button" onClick={() => setNoteDraft(null)}>完成</button>
                     </span>
                   </div>
@@ -1038,7 +1082,7 @@ export function App() {
                     const linkedToday = tasks.some((task) => task.sourceNoteId === note.id && task.date === today && !task.completed)
                     return <article className={`note-card ${note.notePinned ? 'is-pinned' : ''}`} key={note.id}>
                       <button className="note-open-button" type="button" onClick={() => editNote(note)}>
-                        <span className="note-card-heading"><strong>{noteDisplayTitle(note)}</strong>{note.notePinned && <PushPin size={13} weight="fill" aria-label="已置顶" />}</span>
+                        <span className="note-card-heading"><strong>{noteDisplayTitle(note)}</strong>{note.notePinned && <PushPin size={14} weight="fill" aria-label="已置顶" />}</span>
                         <span className="note-card-excerpt">{note.noteContent}</span>
                         <small>{formatNoteTime(note.noteUpdatedAt || note.noteCreatedAt)}</small>
                       </button>
@@ -1049,7 +1093,7 @@ export function App() {
                           <button type="button" className={note.notePinned ? 'is-pinned' : ''} onClick={() => pinNote(note.id)}><PushPin size={14} weight={note.notePinned ? 'fill' : 'regular'} />{note.notePinned ? '取消置顶' : '置顶'}</button>
                           <button type="button" disabled={linkedIdea} onClick={() => noteToIdeas(note.id)}>{linkedIdea ? '已转想法' : '转为想法'}</button>
                           <button type="button" disabled={linkedToday} onClick={() => noteToToday(note.id)}>{linkedToday ? '已加入今天' : '加入今天'}</button>
-                          <button className="is-danger" type="button" aria-label={`归档笔记：${noteDisplayTitle(note)}`} onClick={() => setConfirmAction({ type: 'delete-note', id: note.id })}><Trash size={14} /></button>
+                          <button className="is-danger" type="button" aria-label={`归档笔记：${noteDisplayTitle(note)}`} onClick={() => setConfirmAction({ type: 'delete-note', id: note.id })}><Trash size={15} /></button>
                         </div>
                       )}
                     </article>
@@ -1083,13 +1127,6 @@ export function App() {
                   {isDeadlines && (() => { const status = deadlineStatus(task); return <span className="deadline-meta"><span className="deadline-date"><CalendarBlank size={13} weight="fill" />{task.deadlineDate}{task.deadlineTime ? ` · ${task.deadlineTime}` : ''}</span><span className={`deadline-status is-${status.key}`}>{status.label}</span></span> })()}
                   {selectedDay === 'today' && task.bucket === HABIT_BUCKET && <span className="task-habit-label"><Target size={13} weight="fill" />习惯/计划 · {habitMinimumLabel(task.habitMinimum)}</span>}
                   {selectedDay === 'today' && task.reminderTime && <span className="task-reminder-label"><Clock size={13} weight="fill" />今天 {task.reminderTime}</span>}
-                  {selectedDay === 'today' && editingReminderId === task.id && (
-                    <span className="task-reminder-editor">
-                      <input type="time" aria-label={`设置提醒时间：${task.title}`} value={reminderDraft} onInput={(event) => setReminderDraft(event.currentTarget.value)} autoFocus />
-                      <button className="save-button" type="button" disabled={!reminderDraft} aria-label={`保存提醒：${task.title}`} onClick={() => updateTaskReminder(task.id, reminderDraft)}>保存</button>
-                      {task.reminderTime && <button type="button" onClick={() => updateTaskReminder(task.id, '')}>清除</button>}
-                    </span>
-                  )}
                   {isIdeas && (
                     <span className="idea-tags" aria-label="想法标签">
                       <button type="button" className={task.ideaTags?.includes(IDEA_TAG_GOAL) ? 'is-selected' : ''} aria-pressed={task.ideaTags?.includes(IDEA_TAG_GOAL) || false} onClick={() => toggleIdeaTag(task.id, IDEA_TAG_GOAL)}>目标</button>
@@ -1101,12 +1138,12 @@ export function App() {
                   <span className="idea-schedule-actions">
                     <button type="button" onClick={() => moveIdeaToDate(task.id, 0)} title="加入今天">今天</button>
                     <button type="button" onClick={() => moveIdeaToDate(task.id, 1)} title="加入明天">明天</button>
-                    <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={14} /></button>
+                    <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={15} /></button>
                   </span>
                 ) : isDeadlines ? (
                   <span className="deadline-actions">
                     <button type="button" disabled={task.date === dateLabel(0)} onClick={() => addDeadlineToToday(task.id)}>{task.date === dateLabel(0) ? '已在今天' : '加入今天'}</button>
-                    <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={14} /></button>
+                    <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={15} /></button>
                   </span>
                 ) : (
                   <span className="task-row-actions">
@@ -1122,6 +1159,13 @@ export function App() {
                     )}
                     {task.bucket !== HABIT_BUCKET && !task.dailyTemplateId && <button className="move-task-button" type="button" onClick={() => moveToIdeas(task.id)}>转为想法</button>}
                     <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={15} /></button>
+                  </span>
+                )}
+                {selectedDay === 'today' && editingReminderId === task.id && (
+                  <span className="task-reminder-editor">
+                    <ReminderTimePicker label={`设置提醒时间：${task.title}`} value={reminderDraft} onChange={setReminderDraft} />
+                    <button className="save-button" type="button" disabled={!reminderDraft} aria-label={`保存提醒：${task.title}`} onClick={() => updateTaskReminder(task.id, reminderDraft)}>保存</button>
+                    {task.reminderTime && <button type="button" onClick={() => updateTaskReminder(task.id, '')}>清除</button>}
                   </span>
                 )}
                 </>}

@@ -44,7 +44,7 @@ GlassTodo 是一个极简的 Windows 桌面待办小工具。它平时以可拖�
 
 ## 下载与使用
 
-前往仓库的 **Releases** 页面下载 Windows 版本，解压后运行 `GlassTodo.exe`。
+前往仓库的 **Releases** 页面下载 Windows 安装包，运行 `GlassTodo-<版本号>-Setup.exe` 完成安装。之后使用桌面上的 GlassTodo 快捷方式启动。
 
 任务数据默认保存在：
 
@@ -69,7 +69,7 @@ npm run dev
 npm run desktop
 ```
 
-构建 Windows 便携版：
+构建 Windows 安装包：
 
 ```bash
 npm run dist:win

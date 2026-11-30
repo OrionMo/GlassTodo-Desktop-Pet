@@ -84,7 +84,9 @@ test('automatically restores cloud data and removes manual overwrite directions'
   const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8')
   const preload = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8')
   assert.match(hook, /shouldProtectLocalSnapshot/)
-  assert.match(hook, /prepareInitialMerge\(\[\], remoteRows, user\.id\)/)
+  // Recovery must merge cloud data into the surviving local tasks, never replace them.
+  assert.match(hook, /recoverFromCloud\(/)
+  assert.doesNotMatch(hook, /prepareInitialMerge\(\[\], remoteRows/)
   assert.match(hook, /forceCloudRestoreRef/)
   assert.match(main, /forceCloudRestoreMode/)
   assert.match(preload, /forceCloudRestore/)

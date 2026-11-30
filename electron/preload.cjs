@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   openReminder: () => ipcRenderer.invoke('reminder:open'),
   showTaskReminder: (payload) => ipcRenderer.invoke('task-reminder:show', payload),
   backupTasks: (tasks) => ipcRenderer.invoke('tasks:backup', tasks),
+  getWallpaper: (force) => ipcRenderer.invoke('wallpaper:get', force),
+  getWindowBounds: () => ipcRenderer.sendSync('window:bounds-sync'),
+  onWindowBounds: (callback) => {
+    const handler = (_event, bounds) => callback(bounds)
+    ipcRenderer.on('window:bounds', handler)
+    return () => ipcRenderer.removeListener('window:bounds', handler)
+  },
   startDrag: (point) => ipcRenderer.sendSync('window:drag-start', point),
   moveDrag: (point) => ipcRenderer.send('window:drag-move', point),
   endDrag: (reason) => ipcRenderer.send('window:drag-end', reason),

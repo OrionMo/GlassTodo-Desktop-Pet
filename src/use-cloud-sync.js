@@ -33,11 +33,29 @@ function sameTasks(left, right) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
+function liveRemoteCount(remoteRows) {
+  return (Array.isArray(remoteRows) ? remoteRows : []).filter((row) => !row?.deleted_at && row?.task_data).length
+}
+
+// Recovery merges the cloud copy INTO whatever is still on this device instead
+// of replacing it. Local-only tasks (offline edits, items the cloud only holds
+// a legacy tombstone for) are kept and queued for upload; explicit advanced
+// deletes still win; demo seeds are still never uploaded.
+function recoverFromCloud(localTasks, remoteRows, userId) {
+  const prepared = prepareInitialMerge(localTasks, remoteRows, userId)
+  const keptLocal = Object.keys(prepared.state.pending).length
+  return { ...prepared, keptLocal, restored: prepared.tasks.length - keptLocal }
+}
+
 export function useCloudSync(tasks, setTasks) {
   const tasksRef = useRef(tasks)
   const stateRef = useRef(null)
   const syncingRef = useRef(false)
   const initializedRef = useRef(false)
+  // Set when the first account merge fails (e.g. offline at startup). While set,
+  // nothing is uploaded; online/focus/interval retry the merge instead.
+  const initFailedRef = useRef(false)
+  const initializingRef = useRef(false)
   const safetyHoldRef = useRef(false)
   const forceCloudRestoreRef = useRef(Boolean(window.desktopAPI?.forceCloudRestore))
   const [session, setSession] = useState(null)
@@ -65,6 +83,9 @@ export function useCloudSync(tasks, setTasks) {
   const syncNow = useCallback(async ({ quiet = false } = {}) => {
     const user = session?.user
     if (!cloudClient || !user || syncingRef.current || !initializedRef.current) return false
+    // Never upload without a merge baseline for this account. An empty baseline
+    // would make every local task look new and overwrite newer cloud data.
+    if (stateRef.current?.userId !== user.id) return false
     syncingRef.current = true
     if (!quiet) {
       setStatus('syncing')
@@ -75,19 +96,20 @@ export function useCloudSync(tasks, setTasks) {
         if (!safetyHoldRef.current) backupLocalTasks(tasksRef.current)
         safetyHoldRef.current = true
         const remoteRows = await fetchRemoteRows(user.id)
-        const prepared = prepareInitialMerge([], remoteRows, user.id)
-        if (prepared.tasks.length === 0) {
+        if (liveRemoteCount(remoteRows) === 0) {
           setStatus('error')
           setMessage('检测到本机数据异常，云端暂无可恢复数据，已暂停上传')
           return false
         }
+        const prepared = recoverFromCloud(tasksRef.current, remoteRows, user.id)
         stateRef.current = prepared.state
         writeState(stateRef.current)
         tasksRef.current = prepared.tasks
         setTasks(prepared.tasks)
         safetyHoldRef.current = false
+        await flushPending(user.id)
         setStatus('synced')
-        setMessage('检测到本机数据异常，已自动从云端恢复')
+        setMessage(`检测到本机数据异常，已从云端恢复 ${prepared.restored} 条，本机保留 ${prepared.keptLocal} 条并已备份`)
         return true
       }
       stateRef.current = captureLocalChanges(tasksRef.current, stateRef.current)
@@ -116,6 +138,8 @@ export function useCloudSync(tasks, setTasks) {
 
   const initializeAccount = useCallback(async (user) => {
     initializedRef.current = false
+    initFailedRef.current = false
+    initializingRef.current = true
     safetyHoldRef.current = false
     setStatus('syncing')
     setMessage('正在安全合并本机与云端数据…')
@@ -146,8 +170,7 @@ export function useCloudSync(tasks, setTasks) {
       const shouldRestoreCloud = hasOnlyDemoTasks(previousTasks) || protectingKnownData
       if (shouldRestoreCloud) {
         backupLocalTasks(previousTasks)
-        const prepared = prepareInitialMerge([], remoteRows, user.id)
-        if (prepared.tasks.length === 0 && protectingKnownData) {
+        if (liveRemoteCount(remoteRows) === 0 && protectingKnownData) {
           stateRef.current = savedState
           initializedRef.current = true
           safetyHoldRef.current = true
@@ -155,13 +178,17 @@ export function useCloudSync(tasks, setTasks) {
           setMessage('检测到本机数据异常，云端暂无可恢复数据，已暂停上传')
           return
         }
+        const prepared = recoverFromCloud(previousTasks, remoteRows, user.id)
         stateRef.current = prepared.state
         writeState(stateRef.current)
         tasksRef.current = prepared.tasks
         if (!sameTasks(previousTasks, prepared.tasks)) setTasks(prepared.tasks)
         initializedRef.current = true
+        await flushPending(user.id)
         setStatus('synced')
-        setMessage(prepared.tasks.length > 0 ? '已自动下载云端数据' : '云端暂无数据，默认示例不会上传')
+        setMessage(protectingKnownData
+          ? `检测到本机数据异常，已从云端恢复 ${prepared.restored} 条，本机保留 ${prepared.keptLocal} 条并已备份`
+          : prepared.tasks.length > 0 ? '已自动下载云端数据' : '云端暂无数据，默认示例不会上传')
         return
       }
       if (!savedState) {
@@ -185,9 +212,15 @@ export function useCloudSync(tasks, setTasks) {
       setStatus('synced')
       setMessage('本机数据已备份并完成同步')
     } catch (error) {
-      initializedRef.current = true
-      setStatus('error')
-      setMessage(`同步失败：${error.message}`)
+      // Stay uninitialized so no upload can run against a missing baseline.
+      // Any state already written is re-read from storage on the retry.
+      initializedRef.current = false
+      stateRef.current = null
+      initFailedRef.current = true
+      setStatus(navigator.onLine ? 'error' : 'offline')
+      setMessage(navigator.onLine ? `同步失败：${error.message}，稍后自动重试` : '离线使用中，联网后自动同步')
+    } finally {
+      initializingRef.current = false
     }
   }, [fetchRemoteRows, flushPending, setTasks])
 
@@ -228,8 +261,15 @@ export function useCloudSync(tasks, setTasks) {
 
   useEffect(() => {
     if (!session?.user) return undefined
-    const timer = window.setInterval(() => syncNow({ quiet: true }), SYNC_INTERVAL_MS)
-    const resume = () => syncNow({ quiet: true })
+    const user = session.user
+    const resume = () => {
+      if (initFailedRef.current) {
+        if (!initializingRef.current) initializeAccount(user)
+        return
+      }
+      syncNow({ quiet: true })
+    }
+    const timer = window.setInterval(resume, SYNC_INTERVAL_MS)
     window.addEventListener('online', resume)
     window.addEventListener('focus', resume)
     return () => {
@@ -237,7 +277,7 @@ export function useCloudSync(tasks, setTasks) {
       window.removeEventListener('online', resume)
       window.removeEventListener('focus', resume)
     }
-  }, [session?.user?.id, syncNow])
+  }, [initializeAccount, session?.user?.id, syncNow])
 
   const signIn = useCallback(async (email, password) => {
     if (!cloudClient) return { error: new Error('云同步尚未配置') }
@@ -292,6 +332,7 @@ export function useCloudSync(tasks, setTasks) {
     const user = session?.user
     if (!cloudClient || !user) return { error: new Error('请先登录云同步账号') }
     if (syncingRef.current) return { error: new Error('正在同步，请稍后再试') }
+    if (!initializedRef.current || stateRef.current?.userId !== user.id) return { error: new Error('首次同步尚未完成，请稍后再试') }
     syncingRef.current = true
     setStatus('syncing')
     setMessage('正在执行高级云端删除…')

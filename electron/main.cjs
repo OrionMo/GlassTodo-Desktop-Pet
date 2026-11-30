@@ -3,10 +3,11 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { chooseTaskSnapshot } = require('./task-storage.cjs')
 const { calculateAnchoredPosition, clamp, constrainBoundsToWorkArea, normalizePoint } = require('./drag-geometry.cjs')
+const { loadWallpaper } = require('./wallpaper.cjs')
 
-// Transparent Electron windows can render as opaque rectangles on some
-// Windows GPU/driver combinations. Prefer the stable software compositor.
-app.disableHardwareAcceleration()
+// Keep GPU compositing for the many glass blur layers. The software fallback
+// remains available when a Windows graphics driver mishandles transparency.
+if (process.env.GLASSTODO_SOFTWARE_RENDERING === '1') app.disableHardwareAcceleration()
 app.setAppUserModelId('com.codex.glasstodo')
 
 const COLLAPSED = { width: 84, height: 84 }
@@ -214,6 +215,20 @@ function sendPanelState() {
 
 function sendReminderState() {
   mainWindow?.webContents.send('reminder:state', { visible: reminderVisible, direction, reminder: activeReminder })
+}
+
+// The renderer aligns the wallpaper copy behind each glass surface to the
+// window's on-screen position, so every move/resize is forwarded.
+function windowBoundsPayload() {
+  if (!mainWindow || mainWindow.isDestroyed()) return null
+  const bounds = mainWindow.getBounds()
+  const display = screen.getDisplayMatching(bounds)
+  return { ...bounds, display: display.bounds, primary: display.id === screen.getPrimaryDisplay().id }
+}
+
+function sendWindowBounds() {
+  const payload = windowBoundsPayload()
+  if (payload) mainWindow.webContents.send('window:bounds', payload)
 }
 
 function hideInAppReminder() {
@@ -605,6 +620,8 @@ function createWindow() {
     mainWindow = null
   })
   mainWindow.webContents.on('render-process-gone', () => clearDragState('render-process-gone'))
+  mainWindow.on('move', sendWindowBounds)
+  mainWindow.on('resize', sendWindowBounds)
   mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'client', 'index.html'))
   mainWindow.webContents.once('did-finish-load', async () => {
     await installWindowControls()
@@ -667,6 +684,17 @@ if (!hasSingleInstanceLock) {
       event.returnValue = writePersistedTasks(snapshot?.tasks, snapshot?.updatedAt)
     })
     ipcMain.handle('tasks:backup', (_event, tasks) => backupPersistedTasks(tasks))
+    ipcMain.handle('wallpaper:get', async (_event, force) => {
+      try {
+        const wallpaper = await loadWallpaper(Boolean(force))
+        return wallpaper ? { ...wallpaper, bounds: windowBoundsPayload() } : null
+      } catch {
+        return null
+      }
+    })
+    ipcMain.on('window:bounds-sync', (event) => {
+      event.returnValue = windowBoundsPayload()
+    })
     ipcMain.on('app:quit', async () => {
       await syncTasksFromRenderer()
       app.quit()

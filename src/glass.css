@@ -1,0 +1,644 @@
+/* ==========================================================================
+   GlassTodo · Liquid Glass skin
+   Loaded after styles.css. Keeps every class name and layout rule; replaces
+   the material. Three top-level surfaces (.pet-launcher, .reminder-toast,
+   .glass-backdrop under the panel) paint a blurred copy of the desktop
+   wallpaper aligned to the window's on-screen position; every inner element
+   refracts through that with backdrop-filter.
+   ========================================================================== */
+
+:root {
+  --g-ink: #1b1d26;
+  --g-ink-2: rgba(27, 29, 38, .66);
+  --g-ink-3: rgba(27, 29, 38, .48);
+  --g-blue: #2a7bf6;
+  --g-blue-ink: #175fc9;
+  --g-orange: #ff9f0a;
+  --g-orange-ink: #8a4b00;
+  --g-green-ink: #1f7a3c;
+  --g-red: #e0474f;
+  --g-violet-ink: #4a3fa8;
+  --g-white: rgba(255, 255, 255, .34);
+  --g-white-strong: rgba(255, 255, 255, .58);
+  --g-rim: rgba(255, 255, 255, .85);
+  --g-shadow: rgba(40, 30, 80, .32);
+  --wp-image: none;
+  --wp-x: 0px; --wp-y: 0px; --wp-w: 1920px; --wp-h: 1080px;
+  --bleed: 48px;
+  color: var(--g-ink);
+  font-family: -apple-system, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Web / preview stage keeps a colourful fallback so the glass has something to refract. */
+body {
+  background:
+    radial-gradient(60% 50% at 18% 20%, #ffd3a1 0%, rgba(255,211,161,0) 70%),
+    radial-gradient(55% 55% at 85% 15%, #b9c6ff 0%, rgba(185,198,255,0) 70%),
+    radial-gradient(50% 45% at 75% 78%, #ffb0c8 0%, rgba(255,176,200,0) 70%),
+    radial-gradient(45% 45% at 20% 85%, #9fe3d3 0%, rgba(159,227,211,0) 70%),
+    linear-gradient(160deg, #f3f0ff 0%, #d9e6ff 50%, #ffe9f1 100%);
+}
+.electron-root, .electron, .electron #root { background: transparent; }
+
+/* --------------------------------------------------------------------------
+   Material primitives
+   -------------------------------------------------------------------------- */
+
+/* Wallpaper layer: a bled, blurred copy of the desktop behind the surface,
+   with the white glass tint layered on top of the image. */
+.pet-launcher::before, .reminder-toast::before, .glass-backdrop::before {
+  content: ""; position: absolute; inset: calc(-1 * var(--bleed)); z-index: -2; pointer-events: none;
+  opacity: .68;
+  background-image: var(--tint, linear-gradient(rgba(255,255,255,.34), rgba(255,255,255,.34))), var(--wp-image);
+  background-size: 100% 100%, var(--wp-w) var(--wp-h);
+  background-repeat: no-repeat;
+  background-position: 0 0, calc(-1 * var(--wp-x) - var(--sx, 0px) + var(--bleed)) calc(-1 * var(--wp-y) - var(--sy, 0px) + var(--bleed));
+  filter: blur(22px) saturate(170%);
+}
+.pet-launcher { --tint: radial-gradient(120% 70% at 30% 10%, rgba(255,255,255,.7) 0%, rgba(255,255,255,0) 60%), linear-gradient(rgba(255,255,255,.36), rgba(255,255,255,.36)); }
+.pet-launcher::before { background-size: 100% 100%, 100% 100%, var(--wp-w) var(--wp-h); background-position: 0 0, 0 0, calc(-1 * var(--wp-x) - var(--sx, 0px) + var(--bleed)) calc(-1 * var(--wp-y) - var(--sy, 0px) + var(--bleed)); }
+.glass-backdrop { --tint: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,0)); }
+/* Without a wallpaper (web, secondary monitor, read failure) fall back to a soft tint. */
+html:not(.has-wallpaper) .pet-launcher::before,
+html:not(.has-wallpaper) .reminder-toast::before,
+html:not(.has-wallpaper) .glass-backdrop::before {
+  background-image: linear-gradient(160deg, rgba(255,255,255,.55), rgba(222,232,255,.45) 50%, rgba(255,233,241,.5));
+  background-size: 100% 100%;
+  background-position: 0 0;
+  filter: none;
+}
+
+/* Refracting rim: a 2px ring that bends and brightens whatever is behind it. */
+.pet-launcher::after, .reminder-toast::after, .glass-backdrop::after,
+.task-row::before, .cloud-panel::before, .habit-focus-card::before, .note-card::before, .review-card::before, .note-editor::before, .habit-form::before, .completed-shelf::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  padding: 2px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  -webkit-backdrop-filter: blur(1px) brightness(1.35) contrast(1.15) saturate(1.2);
+  backdrop-filter: blur(1px) brightness(1.35) contrast(1.15) saturate(1.2);
+  background: linear-gradient(135deg, rgba(255,255,255,.6), rgba(255,255,255,.08) 38%, rgba(255,255,255,.08) 62%, rgba(255,255,255,.48));
+}
+
+/* Thickness + catch-light shared by every glass body. */
+.glass-body {
+  box-shadow:
+    inset 0 1px 0 var(--g-rim),
+    inset 0 -1px 0 rgba(255,255,255,.28),
+    inset 1px 0 0 rgba(255,255,255,.4),
+    inset -1px 0 0 rgba(255,255,255,.22),
+    inset 0 -14px 24px -18px rgba(70,60,110,.25),
+    0 24px 50px -22px var(--g-shadow),
+    0 2px 6px rgba(40,30,80,.08);
+}
+
+/* --------------------------------------------------------------------------
+   Top-level surfaces
+   -------------------------------------------------------------------------- */
+
+/* Collapsed launcher: a glass bead. */
+.pet-launcher {
+  position: relative; border: 0; color: var(--g-blue-ink);
+  background: transparent;
+  box-shadow:
+    inset 0 1.5px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.3),
+    inset 0 -12px 20px -14px rgba(70,60,110,.35),
+    0 14px 30px -14px var(--g-shadow), 0 2px 5px rgba(40,30,80,.1);
+  transition: filter .18s ease, background .18s ease;
+}
+.pet-launcher svg { position: relative; z-index: 2; filter: drop-shadow(0 1px 0 rgba(255,255,255,.6)); }
+.pet-launcher:hover { transform: none; filter: brightness(1.06); background: transparent; }
+.pet-launcher:active { transform: none; filter: brightness(.98); }
+.pet-launcher.is-active { background: transparent; filter: brightness(1.1); }
+@keyframes reminder-pulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
+
+/* Reminder toast. */
+.reminder-toast {
+  position: absolute; overflow: hidden; isolation: isolate; border: 0; color: var(--g-ink);
+  background: transparent;
+  box-shadow:
+    inset 0 1px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.28),
+    inset 0 -12px 20px -14px rgba(70,60,110,.28),
+    0 18px 36px -16px var(--g-shadow), 0 2px 5px rgba(40,30,80,.08);
+  animation: reminder-in .28s cubic-bezier(.2,.8,.2,1) both;
+}
+.reminder-toast > * { position: relative; z-index: 2; }
+.reminder-toast:hover { background: transparent; filter: brightness(1.05); }
+.reminder-toast strong { font-weight: 700; }
+.reminder-toast small { color: var(--g-ink-2); }
+.reminder-dot { background: var(--g-blue); box-shadow: 0 0 0 5px rgba(42,123,246,.16), inset 0 1px 0 rgba(255,255,255,.6); }
+@keyframes reminder-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Panel: the backdrop div carries the wallpaper; .todo-window is a light tint on top. */
+.desktop-shell .panel-wrap { transform: none; transition: opacity .2s ease; }
+.desktop-shell.direction-left .panel-wrap, .desktop-shell .panel-wrap.is-visible { transform: none; }
+.glass-backdrop { position: absolute; inset: 0; border-radius: 30px; overflow: hidden; isolation: isolate; pointer-events: none; z-index: 0; }
+.glass-backdrop::before { z-index: 0; }
+.glass-backdrop::after { z-index: 2; }
+.desktop-shell .panel-wrap > .todo-window { position: relative; z-index: 1; }
+.todo-window, .electron .todo-window {
+  border: 0; border-radius: 30px;
+  background: linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.22));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.28),
+    inset 1px 0 0 rgba(255,255,255,.4), inset -1px 0 0 rgba(255,255,255,.22),
+    inset 0 -16px 28px -20px rgba(70,60,110,.28),
+    0 28px 56px -24px var(--g-shadow), 0 2px 6px rgba(40,30,80,.08);
+}
+/* Web stage: no backdrop div exists, so the window itself refracts the page background. */
+.stage .todo-window { backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%); }
+.todo-window::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+  background: radial-gradient(120% 50% at 10% -8%, rgba(255,255,255,.5) 0%, rgba(255,255,255,0) 55%);
+}
+.todo-window > *:not(.window-close-button) { position: relative; z-index: 1; }
+.todo-window > .window-close-button { position: absolute; z-index: 4; }
+
+/* --------------------------------------------------------------------------
+   Header
+   -------------------------------------------------------------------------- */
+h1 { font-weight: 800; letter-spacing: -.03em; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
+.active-count, time, .mode-label { color: var(--g-ink-2); font-weight: 500; }
+time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.version-label { color: var(--g-ink-3); }
+
+.cloud-status-button {
+  border: 0; color: var(--g-ink-2); background: rgba(255,255,255,.42);
+  -webkit-backdrop-filter: blur(10px) saturate(150%); backdrop-filter: blur(10px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 .5px rgba(255,255,255,.5), 0 6px 14px -8px var(--g-shadow);
+}
+.cloud-status-button.is-synced { color: var(--g-green-ink); background: rgba(132, 225, 160, .34); }
+.cloud-status-button.is-error, .cloud-status-button.is-offline, .cloud-status-button.is-unconfigured { color: #8a5560; background: rgba(255,200,205,.32); }
+.cloud-status-button:hover { background: rgba(255,255,255,.66); }
+
+.window-close-button {
+  border: 0; color: var(--g-ink-2); background: rgba(255,255,255,.42);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 .5px rgba(255,255,255,.5), 0 6px 14px -8px var(--g-shadow);
+}
+.window-close-button:hover { color: var(--g-red); background: rgba(255,255,255,.7); transform: none; }
+
+/* --------------------------------------------------------------------------
+   Cloud panel
+   -------------------------------------------------------------------------- */
+.cloud-panel {
+  position: relative; border: 0; border-radius: 22px; background: var(--g-white);
+  -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 -10px 18px -14px rgba(70,60,110,.22), 0 16px 32px -18px var(--g-shadow);
+}
+.cloud-panel > * { position: relative; z-index: 2; }
+.cloud-panel-heading strong { color: var(--g-ink); }
+.cloud-panel-heading small, .cloud-config-hint, .cloud-account-row small, .cloud-recovery-row > small { color: var(--g-ink-2); }
+.cloud-account-row strong { color: var(--g-ink); }
+.cloud-mark { border-radius: 999px; color: var(--g-blue-ink); background: rgba(255,255,255,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.95); }
+.cloud-mark.is-synced { color: var(--g-green-ink); background: rgba(132,225,160,.34); }
+.cloud-mark.is-error, .cloud-mark.is-offline, .cloud-mark.is-unconfigured { color: #8a5560; background: rgba(255,200,205,.32); }
+.cloud-account-row button, .cloud-recovery-row button, .cloud-recovery-confirm button, .cloud-delete-dates button, .cloud-delete-start, .cloud-delete-confirm button, .cloud-account-row .cloud-signout {
+  border: 0; border-radius: 999px; color: var(--g-ink); background: rgba(255,255,255,.46);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 .5px rgba(255,255,255,.5), 0 6px 14px -9px var(--g-shadow);
+}
+.cloud-account-row button { color: var(--g-blue-ink); }
+.cloud-recovery-row, .cloud-advanced { border-top-color: rgba(27,29,38,.1); }
+.cloud-advanced-toggle { color: var(--g-ink-2); }
+.cloud-delete-panel { border: 0; border-radius: 18px; background: rgba(255, 214, 190, .28); box-shadow: inset 0 1px 0 rgba(255,255,255,.8); }
+.cloud-delete-panel > span strong { color: var(--g-orange-ink); }
+.cloud-delete-panel > span small, .cloud-delete-dates label, .cloud-delete-preview { color: rgba(90, 60, 30, .78); }
+.cloud-delete-dates input, .cloud-auth-form input { border: 0; border-radius: 12px; color: var(--g-ink); background: rgba(255,255,255,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 .5px rgba(255,255,255,.6); }
+.cloud-auth-form input:focus { box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 0 0 3px rgba(42,123,246,.22); }
+.cloud-delete-dates button, .cloud-delete-start { color: var(--g-orange-ink); background: rgba(255,186,120,.4); }
+.cloud-delete-confirm { border: 0; border-radius: 14px; color: #7a2e33; background: rgba(255,170,176,.3); }
+.cloud-delete-confirm button.is-danger { color: white; background: rgba(224,71,79,.9); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 8px 16px -8px rgba(224,71,79,.6); }
+.cloud-recovery-confirm { border: 0; border-radius: 14px; background: rgba(255,214,190,.3); color: #6a4a35; }
+.cloud-recovery-confirm button.is-primary, .cloud-auth-form > button[type="submit"] { color: white; background: rgba(42,123,246,.9); box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 16px -8px rgba(42,123,246,.7); border-radius: 999px; }
+.cloud-auth-form > button[type="submit"]:disabled { color: var(--g-ink-3); background: rgba(255,255,255,.35); box-shadow: none; }
+.cloud-mode-switch { color: var(--g-blue-ink); }
+.cloud-delete-error { color: #b4343c; }
+
+/* --------------------------------------------------------------------------
+   Tabs & segmented controls: a glass rail with a thicker glass lens selected
+   -------------------------------------------------------------------------- */
+.day-switcher, .idea-mode-switch {
+  border: 0; border-radius: 999px; padding: 4px; background: rgba(255,255,255,.2);
+  -webkit-backdrop-filter: blur(12px) saturate(160%); backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 .5px rgba(255,255,255,.35), inset 0 2px 6px rgba(40,30,80,.08);
+}
+.day-switcher button, .idea-mode-switch button { border-radius: 999px; color: var(--g-ink-2); font-weight: 500; transition: color .2s ease; }
+.day-switcher .habit-tab { font-size: 11px; letter-spacing: -.02em; }
+.day-switcher button.is-selected, .idea-mode-switch button.is-selected {
+  color: var(--g-ink); font-weight: 700; background: rgba(255,255,255,.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.3), 0 6px 14px -6px var(--g-shadow), 0 1px 2px rgba(40,30,80,.1);
+}
+:is(.day-switcher, .idea-mode-switch) { position: relative; isolation: isolate; }
+:is(.day-switcher, .idea-mode-switch)::before {
+  content: ''; position: absolute; z-index: 1; top: 4px; bottom: 4px; left: var(--selected-x, 4px);
+  width: var(--selected-width, 0px); border-radius: 999px; pointer-events: none;
+  background: rgba(255,255,255,.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.3), 0 6px 14px -6px var(--g-shadow), 0 1px 2px rgba(40,30,80,.1);
+  opacity: 0; transition: left .3s cubic-bezier(.22,.8,.25,1), width .3s cubic-bezier(.22,.8,.25,1), opacity .15s ease;
+}
+:is(.day-switcher, .idea-mode-switch)[data-selected-ready="true"]::before { opacity: 1; }
+:is(.day-switcher, .idea-mode-switch)::after {
+  content: ''; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: var(--hover-x, 4px);
+  width: var(--hover-width, 0px); border-radius: 999px; pointer-events: none;
+  background: rgba(255,255,255,.27); box-shadow: inset 0 1px 0 rgba(255,255,255,.6);
+  opacity: 0; transition: left .24s cubic-bezier(.22,.8,.25,1), width .24s cubic-bezier(.22,.8,.25,1), opacity .16s ease;
+}
+:is(.day-switcher, .idea-mode-switch)[data-hover-ready="true"]::after { opacity: 1; }
+:is(.day-switcher, .idea-mode-switch) button { position: relative; z-index: 2; }
+:is(.day-switcher, .idea-mode-switch) button.is-selected { background: transparent; box-shadow: none; }
+:is(.day-switcher, .idea-mode-switch) button:hover { color: var(--g-ink); }
+@media (prefers-reduced-motion: reduce) { :is(.day-switcher, .idea-mode-switch)::before, :is(.day-switcher, .idea-mode-switch)::after { transition: none; } }
+.idea-mode-switch button.is-selected { color: var(--g-blue-ink); }
+
+/* Filter chips. */
+.idea-filter button, .review-filter button, .idea-tags button {
+  border: 0; color: var(--g-ink-2); background: rgba(255,255,255,.36);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 .5px rgba(255,255,255,.45);
+}
+.idea-filter button:hover, .idea-tags button:hover { color: var(--g-blue-ink); background: rgba(255,255,255,.6); }
+.idea-filter button.is-selected, .review-filter button.is-selected, .idea-tags button.is-selected {
+  color: var(--g-blue-ink); background: rgba(160,196,255,.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 6px 14px -8px rgba(42,123,246,.5);
+}
+
+/* --------------------------------------------------------------------------
+   Composer / inputs
+   -------------------------------------------------------------------------- */
+.quick-add, .deadline-add > .task-draft-input, .review-quick-add, .note-search {
+  border: 0; border-radius: 22px; background: rgba(255,255,255,.34);
+  -webkit-backdrop-filter: blur(12px) saturate(160%); backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 0 0 .5px rgba(255,255,255,.5), inset 0 -8px 16px -12px rgba(70,60,110,.2), 0 10px 22px -14px var(--g-shadow);
+}
+.quick-add:focus-within, .deadline-add > .task-draft-input:focus, .review-quick-add:focus-within, .note-search:focus-within {
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 0 0 .5px rgba(255,255,255,.5), 0 0 0 3px rgba(42,123,246,.24), 0 10px 22px -14px var(--g-shadow);
+}
+.quick-add input, .deadline-add > .task-draft-input, .review-quick-add input, .note-search input { color: var(--g-ink); }
+.quick-add input::placeholder, .deadline-add > .task-draft-input::placeholder, .review-quick-add input::placeholder, .note-search input::placeholder { color: var(--g-ink-3); }
+.review-quick-add { color: var(--g-blue-ink); }
+
+.daily-add-toggle {
+  border: 0; border-radius: 999px; color: var(--g-ink); background: rgba(255,255,255,.46);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 .5px rgba(255,255,255,.5), 0 6px 14px -9px var(--g-shadow);
+}
+.daily-add-toggle:hover { color: var(--g-blue-ink); background: rgba(255,255,255,.66); }
+.daily-add-toggle.is-active { color: var(--g-blue-ink); background: rgba(160,196,255,.55); }
+
+.deadline-add-controls label, .task-edit-deadline-fields label, .daily-edit-reminder, .habit-minimum-row label, .habit-form-options label, .review-editor-selects label {
+  border: 0; border-radius: 12px; color: var(--g-ink-2); background: rgba(255,255,255,.42);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 .5px rgba(255,255,255,.5);
+}
+.deadline-add-controls input, .task-edit-deadline-fields input, .daily-edit-reminder input, .habit-minimum-row select, .habit-form-options select, .review-editor-selects select { color: var(--g-ink); }
+
+/* Primary (tinted glass) buttons. */
+.deadline-add-controls button, .note-new-button, .habit-primary-actions .habit-checkin-button, .habit-form-options > button, .review-quick-add button, .review-feedback-form button.is-primary, .review-feedback-edit-form button.is-primary, .review-editor-actions button.is-primary, .task-edit-actions .task-edit-save, .task-reminder-editor .save-button {
+  border: 0; border-radius: 999px; color: white;
+  background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 50%), rgba(42,123,246,.88);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 -1px 0 rgba(0,0,0,.08), 0 8px 18px -8px rgba(42,123,246,.75);
+}
+.habit-primary-actions .habit-checkin-button, .habit-form-options > button { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 50%), rgba(94,104,230,.88); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 8px 18px -8px rgba(94,104,230,.75); }
+.habit-primary-actions .habit-checkin-button:hover { background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 50%), rgba(94,104,230,.95); }
+.deadline-add-controls button:disabled, .habit-form-options > button:disabled, .review-quick-add button:disabled, .review-feedback-form button:disabled, .review-feedback-edit-form button:disabled, .review-editor-actions button:disabled, .task-edit-actions .task-edit-save:disabled, .task-reminder-editor .save-button:disabled, .habit-primary-actions button:disabled {
+  color: var(--g-ink-3); background: rgba(255,255,255,.3); box-shadow: inset 0 1px 0 rgba(255,255,255,.7);
+}
+
+/* --------------------------------------------------------------------------
+   Task rows: each one is its own glass card
+   -------------------------------------------------------------------------- */
+.task-list { display: grid; gap: 10px; }
+.task-row {
+  position: relative; overflow: hidden; isolation: isolate;
+  min-height: 78px; padding: 14px 12px 14px 14px; border: 0; border-radius: 24px;
+  background: rgba(255,255,255,.3);
+  -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.25), inset 0 -12px 20px -16px rgba(70,60,110,.24), 0 16px 32px -20px var(--g-shadow), 0 1px 3px rgba(40,30,80,.06);
+  font-weight: 700; letter-spacing: -.005em;
+}
+.task-row > * { position: relative; z-index: 2; }
+.task-row.is-important, .task-row.is-carried-over { border-top-color: transparent; }
+.task-row.is-important { background: linear-gradient(90deg, rgba(255,186,90,.32), rgba(255,255,255,.3) 55%); box-shadow: inset 0 1px 0 var(--g-rim), inset 3px 0 0 rgba(255,159,10,.85), inset 0 -12px 20px -16px rgba(70,60,110,.24), 0 16px 32px -20px var(--g-shadow); }
+.task-row.is-carried-over { background: linear-gradient(90deg, rgba(150,140,255,.28), rgba(255,255,255,.3) 55%); box-shadow: inset 0 1px 0 var(--g-rim), inset 3px 0 0 rgba(92,98,224,.8), inset 0 -12px 20px -16px rgba(70,60,110,.24), 0 16px 32px -20px var(--g-shadow); }
+.task-row.is-important.is-carried-over { background: linear-gradient(90deg, rgba(255,186,90,.3), rgba(150,140,255,.22) 40%, rgba(255,255,255,.3) 70%); }
+.task-row.is-carried-over .task-title { color: var(--g-ink); }
+.task-row.is-sinking { transform: translateY(86px) scale(.98); opacity: 0; filter: blur(4px); }
+@keyframes task-reminder-highlight { 0%, 100% { outline: 0 solid rgba(42,123,246,0); } 50% { outline: 3px solid rgba(42,123,246,.5); } }
+
+.check-button {
+  width: 30px; height: 30px; flex-basis: 30px; border: 0; background: rgba(255,255,255,.32);
+  box-shadow: inset 0 0 0 1.5px rgba(27,29,38,.3), inset 0 1px 0 rgba(255,255,255,.95), 0 2px 6px -2px var(--g-shadow);
+}
+.check-button:hover { background: rgba(160,196,255,.5); box-shadow: inset 0 0 0 1.5px var(--g-blue), inset 0 1px 0 rgba(255,255,255,.95), 0 2px 6px -2px var(--g-shadow); transform: scale(1.06); }
+
+/* Labels inside rows. */
+.task-carryover-label, .task-daily-label, .task-reminder-label, .task-habit-label, .deadline-date, .deadline-status, .review-status, .review-meta-row span {
+  border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 0 1px rgba(255,255,255,.3);
+}
+.task-carryover-label, .task-habit-label { color: var(--g-violet-ink); background: rgba(120,100,255,.16); }
+.task-daily-label { color: var(--g-green-ink); background: rgba(80,200,120,.2); }
+.task-reminder-label { color: var(--g-blue-ink); background: rgba(42,123,246,.16); }
+.deadline-date, .deadline-status.is-unknown, .review-meta-row span { color: var(--g-ink-2); background: rgba(255,255,255,.42); }
+.deadline-status.is-future { color: var(--g-blue-ink); background: rgba(42,123,246,.16); }
+.deadline-status.is-soon, .review-status { color: var(--g-orange-ink); background: rgba(255,159,10,.22); }
+.deadline-status.is-today, .deadline-status.is-overdue { color: #a1262e; background: rgba(224,71,79,.18); }
+.review-status.is-verify { color: var(--g-blue-ink); background: rgba(42,123,246,.16); }
+.review-status.is-improved { color: var(--g-green-ink); background: rgba(80,200,120,.22); }
+
+/* Row action buttons: glass pills and beads. */
+.reminder-button, .important-button, .task-edit-button, .move-task-button, .idea-schedule-actions button, .deadline-actions button, .habit-icon-button, .habit-start-button, .habit-finished-row button, .note-editor-actions button, .note-card-actions button, .review-card-actions button, .review-feedback-edit-button, .task-reminder-editor button, .task-edit-actions button, .daily-edit-options button, .daily-edit-confirm button, .review-feedback-form button, .review-feedback-edit-form button, .review-editor-actions button, .inline-confirm button, .habit-primary-actions button, .habit-end-button, .cloud-advanced-toggle {
+  border: 0; color: var(--g-ink); background: rgba(255,255,255,.44);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.3), inset 0 0 0 .5px rgba(255,255,255,.5), 0 8px 18px -10px var(--g-shadow), 0 1px 2px rgba(40,30,80,.08);
+  font-weight: 600;
+}
+.cloud-advanced-toggle, .habit-end-button { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.reminder-button, .important-button, .task-edit-button, .habit-icon-button, .review-feedback-edit-button { width: 36px; height: 36px; flex-basis: 36px; border-radius: 999px; color: var(--g-ink-2); }
+.task-edit-button { min-width: 36px; }
+.move-task-button, .idea-schedule-actions button, .deadline-actions button, .habit-start-button, .habit-finished-row button, .note-card-actions button, .review-card-actions button, .task-edit-actions button, .daily-edit-options button, .daily-edit-confirm button, .inline-confirm button, .review-feedback-form button, .review-feedback-edit-form button, .review-editor-actions button, .note-editor-actions button, .task-reminder-editor button { border-radius: 999px; }
+.move-task-button { padding: 8px 12px; }
+.reminder-button:hover, .task-edit-button:hover, .move-task-button:hover, .idea-schedule-actions button:hover, .habit-icon-button:hover, .note-card-actions button:hover, .review-card-actions button:hover, .review-feedback-edit-button:hover, .inline-confirm button:hover, .habit-primary-actions button:hover, .habit-end-button:hover { color: var(--g-blue-ink); background: rgba(255,255,255,.68); }
+.reminder-button.is-active { color: var(--g-blue-ink); background: rgba(160,196,255,.55); }
+.important-button:hover { color: var(--g-orange-ink); background: rgba(255,186,90,.4); }
+.important-button.is-active { color: var(--g-orange-ink); background: rgba(255,159,10,.32); }
+.deadline-actions button, .habit-start-button { color: var(--g-blue-ink); background: rgba(160,196,255,.42); }
+.habit-start-button { color: var(--g-violet-ink); background: rgba(150,140,255,.3); }
+.deadline-actions button:disabled, .habit-start-button:disabled, .habit-finished-row button:disabled, .note-card-actions button:disabled, .review-card-actions button:disabled, .idea-schedule-actions button:disabled { color: var(--g-ink-3); background: rgba(255,255,255,.28); box-shadow: inset 0 1px 0 rgba(255,255,255,.7); }
+.note-card-actions button.is-danger, .review-editor-actions button.is-danger, .habit-icon-button.is-danger:hover { color: var(--g-red); }
+.daily-edit-options button.is-danger, .daily-edit-confirm button.is-danger { color: #a1262e; background: rgba(224,71,79,.18); }
+.inline-confirm button.is-danger, .inline-confirm button.is-danger:hover { color: white; background: rgba(224,71,79,.9); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 8px 16px -8px rgba(224,71,79,.6); }
+.inline-confirm { border: 0; border-radius: 16px; color: var(--g-ink); background: rgba(255,170,176,.26); box-shadow: inset 0 1px 0 rgba(255,255,255,.8); }
+.task-reminder-editor input, .task-edit-title, .habit-form > input, .habit-minimum-row > input, .review-editor input, .review-editor textarea, .review-feedback-form input, .review-feedback-edit-form input, .note-title-input, .note-editor textarea {
+  border: 0; border-radius: 14px; color: var(--g-ink); background: rgba(255,255,255,.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 .5px rgba(255,255,255,.6);
+}
+.task-edit-title:focus, .habit-form > input:focus, .habit-minimum-row > input:focus, .review-editor input:focus, .review-editor textarea:focus, .review-feedback-form input:focus, .review-feedback-edit-form input:focus, .note-title-input:focus, .note-editor textarea:focus {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 0 0 3px rgba(42,123,246,.24);
+}
+.task-reminder-editor input { color: var(--g-blue-ink); }
+.daily-edit-options small, .daily-edit-confirm > span { color: var(--g-ink-2); }
+.empty, .note-empty, .review-empty, .habit-list-empty, .completed-empty { color: var(--g-ink-2); }
+
+/* --------------------------------------------------------------------------
+   Completed shelf: a thicker slab at the bottom of the panel
+   -------------------------------------------------------------------------- */
+.completed-shelf {
+  position: relative; border: 0; border-radius: 26px 26px 0 0; background: rgba(255,255,255,.26);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 12px 24px -20px rgba(255,255,255,.9), 0 -14px 30px -20px var(--g-shadow);
+}
+.completed-shelf::before { border-radius: 26px 26px 0 0; }
+.completed-shelf > * { position: relative; z-index: 2; }
+.completed-toggle { color: var(--g-ink-2); font-weight: 600; }
+.completed-count { color: var(--g-ink-3); }
+.completed-row { border-radius: 18px; color: var(--g-ink-2); background: rgba(255,255,255,.3); box-shadow: inset 0 1px 0 rgba(255,255,255,.8); }
+.completed-row:hover { background: rgba(255,255,255,.5); color: var(--g-ink); }
+.completed-row.is-important { background: rgba(255,186,90,.22); }
+.done-mark { background: rgba(42,123,246,.9); box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+.completed-important-mark { color: var(--g-orange); }
+
+/* --------------------------------------------------------------------------
+   Cards: notes, habits, reviews
+   -------------------------------------------------------------------------- */
+.note-card, .review-card, .habit-focus-card, .note-editor, .habit-form, .habit-empty-focus, .habit-pool-row, .habit-finished-row, .habit-week-card, .review-insight, .review-feedback-item {
+  position: relative; border: 0; background: rgba(255,255,255,.3);
+  -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.25), inset 0 -12px 20px -16px rgba(70,60,110,.22), 0 16px 32px -20px var(--g-shadow), 0 1px 3px rgba(40,30,80,.06);
+}
+.note-card, .review-card, .habit-focus-card, .note-editor, .habit-form { overflow: hidden; isolation: isolate; border-radius: 24px; }
+.note-card > *, .review-card > *, .habit-focus-card > *, .note-editor > *, .habit-form > * { position: relative; z-index: 2; }
+.habit-focus-card::after { display: none; }
+.habit-pool-row, .habit-finished-row, .habit-week-card, .review-insight, .review-feedback-item { border-radius: 18px; }
+.note-card.is-pinned { background: linear-gradient(145deg, rgba(160,196,255,.4), rgba(255,255,255,.3)); }
+.review-card.is-verify { background: linear-gradient(145deg, rgba(160,196,255,.34), rgba(255,255,255,.3)); }
+.review-card.is-improved { background: linear-gradient(145deg, rgba(120,220,160,.3), rgba(255,255,255,.3)); }
+.habit-empty-focus { border: 1.5px dashed rgba(27,29,38,.22); color: var(--g-violet-ink); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(255,255,255,.2); }
+.habit-empty-focus strong, .note-card-heading, .habit-pool-row strong, .habit-finished-row strong, .habit-week-card strong, .review-card-title strong, .habit-form-heading, .habit-section-title { color: var(--g-ink); }
+.habit-empty-focus small, .note-card-excerpt, .note-open-button small, .note-editor-top, .note-save-status, .habit-focus-copy small, .habit-focus-copy span, .habit-cycle-row, .habit-week-card small, .habit-pool-row small, .habit-finished-row small, .habit-section-title span, .review-card-title small, .review-meta-row, .review-insight small, .review-insight p, .review-feedback-item p { color: var(--g-ink-2); }
+.habit-focus-icon, .review-card-icon { border-radius: 999px; background: rgba(255,255,255,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.95); }
+.habit-focus-icon { color: var(--g-violet-ink); }
+.review-card-icon { color: var(--g-orange-ink); background: rgba(255,159,10,.22); }
+.review-card-icon.is-improved { color: var(--g-green-ink); background: rgba(80,200,120,.24); }
+.habit-progress-track { background: rgba(27,29,38,.1); box-shadow: inset 0 1px 2px rgba(40,30,80,.12); }
+.habit-progress-track span { background: linear-gradient(90deg, #7b83f3, #4c93f7); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 0 12px rgba(84,114,238,.35); }
+.habit-week-steps i { background: rgba(27,29,38,.12); }
+.habit-week-steps i.is-filled { background: #6577e8; box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+.habit-form-heading button { color: var(--g-blue-ink); }
+.review-feedback-item { background: rgba(120,220,160,.18); }
+.review-feedback-item time { color: var(--g-green-ink); }
+.review-editor-hint { color: var(--g-orange-ink); }
+.note-card-heading svg, .note-editor-actions button.is-pinned, .note-card-actions button.is-pinned { color: var(--g-blue-ink); }
+.note-editor-actions button.is-pinned, .note-card-actions button.is-pinned { background: rgba(160,196,255,.5); }
+
+/* Focus rings: one consistent style. */
+:focus-visible { outline: 2px solid rgba(42,123,246,.85) !important; outline-offset: 2px; }
+
+/* Web stage responsive keeps the glass. */
+@media (max-width: 520px) { .todo-window { border-radius: 0; } }
+
+/* ==========================================================================
+   Consistency layer
+   One scale for everything so the eye reads the same thing the same way:
+   type   11 / 12 / 13 / 15 / 17 / 21 / 38
+   radius 999 pills+beads · 14 fields · 18 inner rows · 24 cards · 30 window
+   height 30 small pill · 36 default control+bead · 44 search · 56 composer
+   motion .18s micro · .24s enter
+   ========================================================================== */
+
+/* ---- Type scale --------------------------------------------------------- */
+.version-label, .cloud-account-row small, .cloud-recovery-row > small, .cloud-config-hint, .cloud-delete-panel > span small, .cloud-delete-dates label, .cloud-delete-preview, .cloud-delete-preview li, .cloud-delete-error, .cloud-delete-confirm, .cloud-recovery-confirm, .cloud-mode-switch, .note-save-status, .note-open-button small, .habit-focus-copy small, .habit-week-card small, .habit-pool-row small, .habit-finished-row small, .habit-section-title span, .review-card-title small, .review-meta-row, .review-insight small, .review-feedback-item time, .review-editor-hint, .daily-edit-options small, .daily-edit-confirm > span, .habit-minimum-row label, .habit-form-options label, .review-editor-selects label, .cloud-delete-dates label { font-size: 11px; }
+.cloud-panel-heading small, .cloud-panel-heading strong, .cloud-account-row strong, .cloud-account-row button, .cloud-recovery-row button, .cloud-recovery-confirm button, .cloud-delete-dates button, .cloud-delete-start, .cloud-delete-confirm button, .cloud-delete-panel > span strong, .cloud-delete-preview > strong, .cloud-delete-dates input, .cloud-auth-form input, .cloud-auth-form > button[type="submit"], .cloud-advanced-toggle,
+.task-carryover-label, .task-daily-label, .task-reminder-label, .task-habit-label, .deadline-date, .deadline-status, .review-status, .review-meta-row span, .idea-tags button,
+.idea-schedule-actions button, .deadline-actions button, .note-card-actions button, .review-card-actions button, .habit-start-button, .habit-finished-row button, .note-editor-actions button, .task-reminder-editor button, .task-edit-actions button, .daily-edit-options button, .daily-edit-confirm button, .inline-confirm, .inline-confirm button, .review-feedback-form button, .review-feedback-edit-form button, .review-editor-actions button, .habit-end-button, .habit-form-heading button, .move-task-button, .daily-add-toggle, .review-filter button, .idea-filter button, .deadline-add-controls input, .task-edit-deadline-fields input, .daily-edit-reminder, .daily-edit-reminder input, .habit-minimum-row select, .habit-form-options select, .review-editor-selects select, .task-reminder-editor input { font-size: 12px; }
+.note-card-excerpt, .review-insight p, .review-feedback-item p, .habit-focus-copy span, .habit-cycle-row, .habit-week-card strong, .note-editor-top, .review-feedback-form input, .review-feedback-edit-form input, .review-editor input, .review-editor textarea, .habit-form > input, .habit-minimum-row > input, .note-editor textarea, .habit-primary-actions button, .habit-form-options > button, .deadline-add-controls button, .review-quick-add button, .note-new-button, .habit-empty-focus small, .day-switcher button, .idea-mode-switch button, .habit-form-heading, .habit-section-title, .cloud-status-button { font-size: 13px; }
+.day-switcher .habit-tab { font-size: 12px; }
+.note-card-heading strong, .habit-pool-row strong, .habit-finished-row strong, .review-card-title strong, .habit-empty-focus strong, .note-title-input, .task-edit-title, .note-search input, .review-quick-add input, .completed-row, .completed-empty, .empty, .note-empty, .review-empty, .habit-list-empty { font-size: 15px; }
+.quick-add input, .deadline-add > .task-draft-input, .task-row, .completed-toggle, .active-count, time, .mode-label { font-size: 17px; }
+.habit-focus-copy strong { font-size: 21px; }
+h1 { font-size: 38px; }
+/* Weights: 500 secondary text · 600 controls · 700 titles · 800 the page title. */
+.reminder-toast strong, .task-row, .note-card-heading strong, .habit-pool-row strong, .habit-finished-row strong, .review-card-title strong, .habit-focus-copy strong, .habit-empty-focus strong, .cloud-panel-heading strong, .cloud-account-row strong, .habit-form-heading strong, .habit-section-title strong { font-weight: 700; }
+.task-row.is-important .task-title { font-weight: 700; }
+
+/* ---- Radius tiers ------------------------------------------------------- */
+.quick-add, .cloud-panel, .note-search, .review-quick-add, .deadline-add > .task-draft-input, .cloud-delete-panel { border-radius: 24px; }
+.inline-confirm, .cloud-recovery-confirm, .cloud-delete-confirm, .habit-list-empty, .completed-row, .habit-week-card, .habit-pool-row, .habit-finished-row, .review-insight, .review-feedback-item { border-radius: 18px; }
+.completed-shelf, .completed-shelf::before { border-radius: 24px 24px 0 0; }
+.cloud-delete-dates input, .cloud-auth-form input, .deadline-add-controls label, .task-edit-deadline-fields label, .daily-edit-reminder, .habit-minimum-row label, .habit-form-options label, .review-editor-selects label, .task-reminder-editor input, .task-edit-title, .habit-form > input, .habit-minimum-row > input, .review-editor input, .review-editor textarea, .review-feedback-form input, .review-feedback-edit-form input, .note-title-input, .note-editor textarea { border-radius: 14px; }
+.habit-progress-track, .habit-progress-track span, .habit-week-steps i { border-radius: 999px; }
+
+/* ---- Control heights ---------------------------------------------------- */
+.idea-tags button, .idea-filter button, .review-filter button, .cloud-status-button { height: 30px; }
+.idea-schedule-actions button, .deadline-actions button, .note-card-actions button, .review-card-actions button, .habit-start-button, .habit-finished-row button, .note-editor-actions button, .task-reminder-editor button, .task-edit-actions button, .daily-edit-options button, .daily-edit-confirm button, .inline-confirm button, .review-feedback-form button, .review-feedback-edit-form button, .review-editor-actions button, .cloud-account-row button, .cloud-recovery-row button, .cloud-recovery-confirm button, .cloud-delete-dates button, .cloud-delete-start, .cloud-delete-confirm button, .move-task-button { height: 32px; min-height: 32px; padding-inline: 12px; }
+.habit-icon-button, .review-feedback-edit-button, .reminder-button, .important-button, .task-edit-button, .window-close-button, .cloud-account-row .cloud-signout { width: 36px; height: 36px; min-width: 36px; flex-basis: 36px; padding: 0; }
+.idea-schedule-actions .task-edit-button, .deadline-actions .task-edit-button { width: 100%; }
+.deadline-add-controls label, .deadline-add-controls button, .task-edit-deadline-fields label, .daily-edit-reminder, .habit-minimum-row label, .habit-form-options label, .review-editor-selects label, .habit-primary-actions button, .habit-form-options > button, .review-quick-add button, .note-new-button, .task-reminder-editor input, .task-edit-title, .habit-form > input, .habit-minimum-row > input, .review-editor input, .review-feedback-form input, .review-feedback-edit-form input, .cloud-auth-form input, .cloud-auth-form > button[type="submit"], .cloud-delete-dates input, .daily-add-toggle, .note-title-input { height: 36px; }
+.note-search { height: 44px; }
+.note-toolbar .note-new-button { height: 44px; }
+.quick-add, .deadline-add > .task-draft-input, .review-quick-add { height: 56px; }
+.task-row { min-height: 80px; }
+
+/* ---- Icon weight: every icon button is the same bead, every chip icon 13px. */
+.reminder-button svg, .important-button svg, .task-edit-button svg, .habit-icon-button svg, .review-feedback-edit-button svg, .window-close-button svg { width: 16px; height: 16px; }
+
+/* ---- Empty states: one voice, one place. -------------------------------- */
+.empty, .note-empty, .review-empty { margin: 56px 0; color: var(--g-ink-2); font-weight: 500; text-align: center; }
+.habit-list-empty { padding: 18px; }
+
+/* ---- Motion: micro .18s, enter .24s ------------------------------------- */
+button, .task-row, .check-button, .pet-launcher, .cloud-status-button, .window-close-button { transition-duration: .18s; transition-timing-function: ease; }
+.task-row { transition-property: transform, opacity, filter, background, box-shadow; transition-duration: .4s, .3s, .3s, .18s, .18s; }
+.desktop-shell .panel-wrap { transition-duration: .24s; }
+.reminder-toast { animation-duration: .24s; }
+.cloud-panel { animation: cloud-panel-in .24s ease both; }
+.habit-progress-track span { transition: width .3s ease; }
+
+/* ---- Selected state: one language. Segmented = thick white glass with ink;
+        toggles & chips = blue tint with blue ink. ------------------------- */
+.idea-mode-switch button.is-selected { color: var(--g-ink); }
+
+/* ==========================================================================
+   Glass select (replaces the native <select>, whose popup can't be styled)
+   ========================================================================== */
+.glass-select { position: relative; min-width: 0; flex: 1; display: block; }
+.glass-select-trigger {
+  width: 100%; height: 100%; min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  border: 0; padding: 0; color: var(--g-ink); background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.glass-select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glass-select-trigger svg { flex: 0 0 auto; color: var(--g-ink-2); transition: transform .18s ease; }
+.glass-select.is-open .glass-select-trigger svg { transform: rotate(180deg); }
+.glass-select-trigger:focus-visible { outline: 2px solid rgba(42,123,246,.85); outline-offset: 4px; border-radius: 6px; }
+
+.glass-select-menu {
+  position: absolute; left: -10px; right: -10px; top: calc(100% + 8px); z-index: 20;
+  margin: 0; padding: 6px; list-style: none; max-height: 232px; overflow: auto;
+  border-radius: 18px; background: rgba(255,255,255,.62);
+  -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 var(--g-rim), inset 0 -1px 0 rgba(255,255,255,.3), inset 0 0 0 .5px rgba(255,255,255,.55),
+    inset 0 -12px 20px -16px rgba(70,60,110,.22),
+    0 18px 40px -16px var(--g-shadow), 0 2px 6px rgba(40,30,80,.1);
+  animation: glass-select-in .18s ease both;
+  transform-origin: top center;
+}
+.glass-select-menu li {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 32px; padding: 0 10px 0 12px; border-radius: 12px;
+  color: var(--g-ink); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.glass-select-menu li.is-active { background: rgba(255,255,255,.72); box-shadow: inset 0 1px 0 rgba(255,255,255,.95); }
+.glass-select-menu li.is-selected { color: var(--g-blue-ink); }
+.glass-select-menu li svg { flex: 0 0 auto; }
+@keyframes glass-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+/* A field hosting an open menu must sit above its siblings. */
+.habit-minimum-row label:has(.glass-select.is-open), .habit-form-options label:has(.glass-select.is-open), .review-editor-selects label:has(.glass-select.is-open) { z-index: 21; position: relative; }
+.habit-form, .review-editor, .review-card { overflow: visible; }
+.habit-form::before, .review-card::before { overflow: hidden; }
+
+/* ==========================================================================
+   Scrollbars: thin glass thumb, no arrows, tucked inside the rounded edge
+   ========================================================================== */
+.todo-window, .glass-select-menu, .cloud-delete-preview > ul, .review-filter, .note-editor textarea, .review-editor textarea {
+  /* No scrollbar-width/scrollbar-color here: once set, Chromium ignores the
+     ::-webkit-scrollbar rules below and draws the native arrows. */
+  scrollbar-gutter: stable;
+}
+.todo-window::-webkit-scrollbar, .glass-select-menu::-webkit-scrollbar, .cloud-delete-preview > ul::-webkit-scrollbar, .review-filter::-webkit-scrollbar, .note-editor textarea::-webkit-scrollbar, .review-editor textarea::-webkit-scrollbar { width: 6px; height: 6px; }
+.todo-window::-webkit-scrollbar-track, .glass-select-menu::-webkit-scrollbar-track, .cloud-delete-preview > ul::-webkit-scrollbar-track, .review-filter::-webkit-scrollbar-track, .note-editor textarea::-webkit-scrollbar-track, .review-editor textarea::-webkit-scrollbar-track { background: transparent; }
+.todo-window::-webkit-scrollbar-thumb, .glass-select-menu::-webkit-scrollbar-thumb, .cloud-delete-preview > ul::-webkit-scrollbar-thumb, .review-filter::-webkit-scrollbar-thumb, .note-editor textarea::-webkit-scrollbar-thumb, .review-editor textarea::-webkit-scrollbar-thumb {
+  border-radius: 999px; background: rgba(27,29,38,.24);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.5);
+}
+.todo-window::-webkit-scrollbar-thumb:hover, .glass-select-menu::-webkit-scrollbar-thumb:hover { background: rgba(27,29,38,.4); }
+.todo-window::-webkit-scrollbar-button, .glass-select-menu::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* Keep the thumb clear of the 30px window corners and 18px menu corners. */
+.todo-window::-webkit-scrollbar-track { margin: 22px 0 22px; }
+.desktop-shell .todo-window { padding-right: 22px; }
+.electron .todo-header { padding-right: 24px; }
+.desktop-shell .completed-shelf { margin-right: -22px; }
+.glass-select-menu { padding-right: 8px; }
+.glass-select-menu::-webkit-scrollbar-track { margin: 10px 0; }
+
+/* Scrollbar pass 2: fully suppress arrows, pull the thumb in from the edge. */
+.todo-window::-webkit-scrollbar-button:start:decrement, .todo-window::-webkit-scrollbar-button:end:increment,
+.glass-select-menu::-webkit-scrollbar-button:start:decrement, .glass-select-menu::-webkit-scrollbar-button:end:increment { display: none; height: 0; background: transparent; }
+.todo-window::-webkit-scrollbar { width: 14px; }
+.todo-window::-webkit-scrollbar-thumb { border: 4px solid transparent; background-clip: padding-box; background-color: rgba(27,29,38,.26); box-shadow: none; }
+.todo-window::-webkit-scrollbar-thumb:hover { background-color: rgba(27,29,38,.42); }
+.todo-window::-webkit-scrollbar-track { margin: 26px 0; }
+.desktop-shell .todo-window { padding-right: 14px; }
+.electron .todo-header { padding-right: 18px; }
+.desktop-shell .completed-shelf { margin-right: -14px; }
+.glass-select-menu::-webkit-scrollbar { width: 12px; }
+.glass-select-menu::-webkit-scrollbar-thumb { border: 4px solid transparent; background-clip: padding-box; background-color: rgba(27,29,38,.26); box-shadow: none; }
+.glass-select-menu { padding-right: 4px; }
+
+/* Scrollbar pass 3: lighter thumb, pulled in from the rounded edge. */
+.todo-window::-webkit-scrollbar { width: 18px; }
+.todo-window::-webkit-scrollbar-thumb { border: 6px solid transparent; border-right-width: 8px; background-color: rgba(255,255,255,.55); box-shadow: inset 0 0 0 .5px rgba(27,29,38,.14); }
+.todo-window::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.8); }
+.todo-window::-webkit-scrollbar-track { margin: 34px 0; }
+.desktop-shell .todo-window { padding-right: 10px; }
+.electron .todo-header { padding-right: 22px; }
+.desktop-shell .completed-shelf { margin-right: -10px; }
+.glass-select-menu::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,.7); box-shadow: inset 0 0 0 .5px rgba(27,29,38,.14); }
+
+/* Inputs living inside a glass pill show focus on the pill, not on the field. */
+.quick-add input:focus-visible, .note-search input:focus-visible, .review-quick-add input:focus-visible, .deadline-add-controls input:focus-visible, .task-edit-deadline-fields input:focus-visible, .daily-edit-reminder input:focus-visible { outline: none !important; }
+
+/* Composer: no blue border at rest, no inner focus box; focus shows as a soft
+   glow on the pill itself. Beats the legacy rules by specificity. */
+form.quick-add, .deadline-add > input.task-draft-input, form.review-quick-add, label.note-search {
+  border: 0 !important; outline: 0 !important;
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 0 0 .5px rgba(255,255,255,.5), inset 0 -8px 16px -12px rgba(70,60,110,.2), 0 10px 22px -14px var(--g-shadow) !important;
+}
+form.quick-add:focus-within, .deadline-add > input.task-draft-input:focus, form.review-quick-add:focus-within, label.note-search:focus-within {
+  box-shadow: inset 0 1px 0 var(--g-rim), inset 0 0 0 .5px rgba(255,255,255,.5), 0 0 0 4px rgba(255,255,255,.45), 0 10px 22px -14px var(--g-shadow) !important;
+}
+.quick-add input, .review-quick-add input, .note-search input, .deadline-add-controls input, .task-edit-deadline-fields input, .daily-edit-reminder input, .task-reminder-editor input, .cloud-delete-dates input, .cloud-auth-form input, .task-edit-title, .habit-form > input, .habit-minimum-row > input, .review-editor input, .review-editor textarea, .review-feedback-form input, .review-feedback-edit-form input, .note-title-input, .note-editor textarea { outline: none !important; }
+.quick-add input:focus, .quick-add input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+
+/* Dropdown menu: more opaque so text behind it no longer reads through. */
+.glass-select-menu {
+  background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.84));
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  left: 0; right: 0; min-width: 112px;
+}
+.glass-select-menu li.is-active { background: rgba(42,123,246,.1); }
+/* Field hosting the menu must not clip it; menus open under the first field anchor at its left edge. */
+.habit-minimum-row label, .habit-form-options label, .review-editor-selects label { overflow: visible; }
+.habit-minimum-row, .habit-form-options, .review-editor-selects, .habit-form, .review-editor { overflow: visible; }
+
+/* A row that hosts an open menu must stack above the rows that follow it;
+   every glass row below creates its own stacking context via backdrop-filter. */
+.habit-minimum-row, .habit-form-options, .review-editor-selects { position: relative; z-index: 1; }
+.habit-minimum-row:has(.glass-select.is-open), .habit-form-options:has(.glass-select.is-open), .review-editor-selects:has(.glass-select.is-open) { z-index: 30; }
+.habit-form:has(.glass-select.is-open), .review-card:has(.glass-select.is-open), .review-editor:has(.glass-select.is-open) { z-index: 30; }
+.glass-select-menu { z-index: 40; }
+
+.task-row:has(> .task-reminder-editor) { flex-wrap: wrap; }
+.task-row > .task-reminder-editor { flex: 0 0 100%; flex-wrap: wrap; }
+.task-reminder-editor > button { flex: none; white-space: nowrap; }
+.task-reminder-editor .reminder-time-trigger {
+  display: inline-flex; align-items: center; gap: 10px;
+  color: var(--g-blue-ink); font-variant-numeric: tabular-nums;
+}
+.glass-select-menu.reminder-time-menu {
+  position: fixed; inset: auto; margin: 0; width: 164px; max-width: calc(100vw - 8px);
+  padding: 6px; border: 1px solid rgba(255,255,255,.78); overflow: hidden;
+  background: rgba(255,255,255,.67); color: var(--g-ink); animation: none;
+}
+.reminder-time-menu:popover-open { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+.reminder-column { display: flex; flex-direction: column; min-height: 0; }
+.reminder-unit { padding: 3px 8px 5px; font-size: 11px; color: var(--g-ink-2); }
+.reminder-values { position: relative; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.reminder-values::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.reminder-values label {
+  position: relative; display: flex; align-items: center; justify-content: space-between;
+  min-height: 32px; border-radius: 11px; padding: 0 8px; cursor: pointer;
+  font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.reminder-values label:hover { background: rgba(255,255,255,.38); }
+.reminder-values label:has(:checked) { color: var(--g-blue-ink); background: rgba(255,255,255,.82); }
+.reminder-values label:has(:focus-visible) { outline: 2px solid var(--g-blue-ink); outline-offset: -2px; }
+.task-reminder-editor .reminder-values input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

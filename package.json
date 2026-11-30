@@ -1,6 +1,6 @@
 {
   "name": "glasstodo",
-  "version": "7.16.0",
+  "version": "7.17.2",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/prepare-sites-build.mjs",
     "desktop": "npm run build && electron electron/main.cjs",
-    "dist:win": "npm run build && electron-builder --win portable",
+    "dist:win": "npm run build && electron-builder --win nsis --config.electronDist=node_modules/electron/dist",
     "preview": "vite preview",
     "test:drag": "node --test tests/drag-geometry.test.cjs",
     "test:sites": "node --test tests/sites-worker.test.mjs"
@@ -39,13 +39,13 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
-      "artifactName": "GlassTodo-${version}-portable.${ext}"
+      "artifactName": "GlassTodo-${version}-Setup.${ext}"
     }
   }
 }
