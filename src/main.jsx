@@ -14,5 +14,21 @@ createRoot(document.getElementById("root")).render(
 initGlassWallpaper();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+  let hadController = Boolean(navigator.serviceWorker.controller)
+  let refreshOnReturn = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) refreshOnReturn = true
+    hadController = true
+  })
+  window.addEventListener('load', async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('./sw.js')
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return
+        if (refreshOnReturn) window.location.reload()
+        else registration.update().catch(() => {})
+      })
+      registration.update().catch(() => {})
+    } catch {}
+  })
 }
