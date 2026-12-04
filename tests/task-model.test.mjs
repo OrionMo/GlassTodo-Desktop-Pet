@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { normalizeDeadlineUrl, uploadDeadlineFile, validateDeadlineFile } from '../src/deadline-attachments.js'
 import { updateIdeaDetails } from '../src/task-model.js'
 import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PROCESS, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, dailyTaskInstanceId, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from '../src/task-model.js'
 
@@ -326,6 +327,32 @@ test('edits deadline fields while preserving completion state and clears optiona
   assert.equal(cleared[0].deadlineTime, undefined)
   assert.equal(cleared[0].completed, true)
   assert.equal(cleared[0].extra, 'keep')
+})
+
+test('deadline links and file references survive a task edit without embedding file bytes', () => {
+  const source = [{ id: 'ddl-1', title: '交材料', completed: false, bucket: DEADLINE_BUCKET, deadlineDate: '2026-12-10' }]
+  const link = { id: 'link-1', url: 'https://example.com/form', label: '提交入口' }
+  const file = { id: 'file-1', path: '11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.pdf', name: '材料.pdf', size: 123, type: 'application/pdf' }
+  const [edited] = updateTaskDetails(source, 'ddl-1', { title: '交材料', deadlineDate: '2026-12-11', deadlineTime: '', deadlineLinks: [link], deadlineFiles: [file] })
+  assert.deepEqual(edited.deadlineLinks, [link])
+  assert.deepEqual(edited.deadlineFiles, [file])
+  assert.equal(JSON.stringify(edited).includes('base64'), false)
+})
+
+test('deadline attachment input rejects unsafe links and oversized or wrong files', async () => {
+  assert.equal(normalizeDeadlineUrl('example.com/form'), 'https://example.com/form')
+  assert.equal(normalizeDeadlineUrl('javascript:alert(1)'), null)
+  assert.equal(normalizeDeadlineUrl('https://user:pass@example.com'), null)
+  assert.throws(() => validateDeadlineFile({ name: 'script.exe', size: 20 }))
+  assert.throws(() => validateDeadlineFile({ name: 'large.pdf', size: 6 * 1024 * 1024 }))
+  const calls = []
+  const client = { storage: { from: (bucket) => ({ upload: async (path, file, options) => { calls.push({ bucket, path, file, options }); return { error: null } } }) } }
+  const file = { name: '报告.docx', size: 100, type: '' }
+  const uploaded = await uploadDeadlineFile(client, '11111111-1111-1111-1111-111111111111', file)
+  assert.equal(calls[0].bucket, 'ddl-attachments')
+  assert.equal(calls[0].options.contentType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  assert.equal(uploaded.name, file.name)
+  assert.match(uploaded.path, /^11111111-1111-1111-1111-111111111111\/[a-f\d-]+\.docx$/)
 })
 
 test('edits an idea title without changing its tags and rejects invalid drafts', () => {

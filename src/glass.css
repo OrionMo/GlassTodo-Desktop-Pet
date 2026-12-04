@@ -677,3 +677,35 @@ form.quick-add:focus-within, .deadline-add > input.task-draft-input:focus, form.
 .idea-edit-actions .idea-edit-save { color: #fff; border-color: rgba(42,123,246,.7); background: var(--g-blue); }
 .idea-edit-actions .idea-edit-save:disabled { opacity: .5; cursor: default; }
 @media (max-width: 520px) { .idea-edit-field { grid-template-columns: 65px minmax(0,1fr); gap: 7px; } .idea-destination-hint { margin-left: 72px; } .idea-destination-switch button { font-size: 10px; } }
+
+/* DDL links and documents stay visible on the card; files upload on Save. */
+.deadline-card-attachments, .deadline-attachment-list { min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.deadline-card-attachments > a, .deadline-card-attachments > button, .deadline-attachment-edit-chip, .deadline-file-add {
+  min-width: 0; max-width: 100%; min-height: 28px; display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid rgba(255,255,255,.65); border-radius: 999px; padding: 4px 9px;
+  color: var(--g-blue-ink); background: rgba(255,255,255,.48); box-shadow: inset 0 1px 0 rgba(255,255,255,.8);
+  font-size: 11px; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.deadline-card-attachments > a:hover, .deadline-card-attachments > button:hover { background: rgba(255,255,255,.76); }
+.deadline-card-attachments > a, .deadline-card-attachments > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deadline-card-attachments > button:disabled { opacity: .55; cursor: wait; }
+.deadline-file-error { color: #b73c47; font-size: 10px; font-weight: 500; }
+.deadline-attachment-editor { min-width: 0; display: grid; gap: 10px; padding: 12px; border: 1px solid rgba(255,255,255,.56); border-radius: 18px; background: rgba(255,255,255,.18); }
+.deadline-attachment-field { min-width: 0; display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 8px; }
+.deadline-attachment-field > span { padding-top: 8px; color: var(--g-ink); font-size: 12px; font-weight: 700; }
+.deadline-attachment-content { min-width: 0; display: grid; justify-items: start; gap: 7px; }
+.deadline-attachment-content > small { color: var(--g-ink-2); font-size: 10px; font-weight: 500; }
+.deadline-attachment-edit-chip { color: var(--g-ink-2); background: rgba(255,255,255,.4); cursor: default; }
+.deadline-attachment-edit-chip.is-pending { color: var(--g-blue-ink); background: rgba(42,123,246,.13); }
+.deadline-attachment-edit-chip > a, .deadline-attachment-edit-chip > span { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.deadline-attachment-edit-chip > button { width: 19px; height: 19px; display: grid; place-items: center; border: 0; border-radius: 50%; padding: 0; color: var(--g-ink-2); background: rgba(255,255,255,.7); cursor: pointer; font-size: 14px; line-height: 1; }
+.deadline-link-entry { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) 64px; gap: 6px; }
+.deadline-link-entry input:first-child { grid-column: 1 / -1; }
+.deadline-link-entry input { min-width: 0; width: 100%; height: 33px; border: 1px solid rgba(255,255,255,.66); border-radius: 999px; outline: 0; padding: 0 11px; color: var(--g-ink); background: rgba(255,255,255,.42); font-size: 11px; font-weight: 500; }
+.deadline-link-entry button { border: 0; border-radius: 999px; color: var(--g-blue-ink); background: rgba(42,123,246,.17); font-size: 11px; font-weight: 650; cursor: pointer; }
+.deadline-link-entry button:disabled { opacity: .45; cursor: default; }
+.deadline-file-add { position: relative; cursor: pointer; }
+.deadline-file-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.deadline-file-add:has(input:disabled) { opacity: .5; cursor: default; }
+.deadline-attachment-error { margin-left: 46px; color: #b73c47; font-size: 10px; font-weight: 550; }
+.deadline-card-attachments > a:focus-visible, .deadline-card-attachments > button:focus-visible, .deadline-attachment-editor input:focus-visible, .deadline-attachment-editor button:focus-visible, .deadline-file-add:focus-within { outline: 2px solid var(--g-blue); outline-offset: 2px; }

@@ -1,3 +1,5 @@
+import { normalizeDeadlineFiles, normalizeDeadlineLinks } from './deadline-attachments.js'
+
 export const IDEA_BUCKET = 'idea'
 export const NOTE_BUCKET = 'note'
 export const DEADLINE_BUCKET = 'deadline'
@@ -427,6 +429,8 @@ export function updateTaskDetails(tasks, id, draft) {
     const next = { ...item, title, deadlineDate }
     if (deadlineTime) next.deadlineTime = deadlineTime
     else delete next.deadlineTime
+    if (Array.isArray(draft.deadlineLinks)) next.deadlineLinks = normalizeDeadlineLinks(draft.deadlineLinks)
+    if (Array.isArray(draft.deadlineFiles)) next.deadlineFiles = normalizeDeadlineFiles(draft.deadlineFiles)
     return next
   })
 }

@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowClockwise, ArrowRight, CalendarBlank, CaretDown, CheckCircle, Cloud, CloudCheck, CloudSlash, Clock, Coffee, Flag, ListChecks, MagnifyingGlass, NotePencil, PencilSimple, Play, PushPin, SignOut, Target, Trash, WarningCircle } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowRight, CalendarBlank, CaretDown, CheckCircle, Cloud, CloudCheck, CloudSlash, Clock, Coffee, Flag, LinkSimple, ListChecks, MagnifyingGlass, NotePencil, Paperclip, PencilSimple, Play, PushPin, SignOut, Target, Trash, WarningCircle } from '@phosphor-icons/react'
 import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateIdeaDetails, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
 import { useCloudSync } from './use-cloud-sync.js'
+import { cloudClient } from './cloud-client.js'
+import { DEADLINE_ATTACHMENT_BUCKET, MAX_DEADLINE_FILES, MAX_DEADLINE_LINKS, deadlineLinkLabel, normalizeDeadlineUrl, uploadDeadlineFile, validateDeadlineFile } from './deadline-attachments.js'
 import { compressIdeaImage, MAX_IDEA_IMAGE_DATA_LENGTH, MAX_IDEA_IMAGES } from './idea-images.js'
 import { GlassSelect } from './GlassSelect.jsx'
 import { ReminderTimePicker } from './ReminderTimePicker.jsx'
@@ -91,6 +93,12 @@ export function App() {
   const [reminderDraft, setReminderDraft] = useState('')
   const [editingTaskId, setEditingTaskId] = useState(null)
   const [taskEditor, setTaskEditor] = useState({ title: '', deadlineDate: '', deadlineTime: '', reminderTime: '' })
+  const [deadlineLinkDraft, setDeadlineLinkDraft] = useState({ label: '', url: '' })
+  const [deadlinePendingFiles, setDeadlinePendingFiles] = useState([])
+  const [deadlineAttachmentError, setDeadlineAttachmentError] = useState('')
+  const [deadlineUploadBusy, setDeadlineUploadBusy] = useState(false)
+  const [deadlineOpeningFileId, setDeadlineOpeningFileId] = useState(null)
+  const [deadlineFileError, setDeadlineFileError] = useState(null)
   const [ideaImageBusy, setIdeaImageBusy] = useState(false)
   const [ideaImageError, setIdeaImageError] = useState('')
   const [highlightedTaskId, setHighlightedTaskId] = useState(null)
@@ -419,6 +427,7 @@ export function App() {
   }
 
   function editTask(task) {
+    if (deadlineUploadBusy) return
     setConfirmAction(null)
     setEditingReminderId(null)
     setReminderDraft('')
@@ -426,10 +435,15 @@ export function App() {
     ideaImageRequest.current += 1
     setIdeaImageBusy(false)
     setIdeaImageError('')
+    setDeadlineLinkDraft({ label: '', url: '' })
+    setDeadlinePendingFiles([])
+    setDeadlineAttachmentError('')
     setTaskEditor({
       title: task.title || '',
       deadlineDate: task.bucket === DEADLINE_BUCKET ? task.deadlineDate || '' : '',
       deadlineTime: task.bucket === DEADLINE_BUCKET ? task.deadlineTime || '' : '',
+      deadlineLinks: Array.isArray(task.deadlineLinks) ? task.deadlineLinks : [],
+      deadlineFiles: Array.isArray(task.deadlineFiles) ? task.deadlineFiles : [],
       reminderTime: task.dailyTemplateId ? task.reminderTime || '' : '',
       ideaTags: Array.isArray(task.ideaTags) ? task.ideaTags : [],
       ideaImages: Array.isArray(task.ideaImages) ? task.ideaImages : [],
@@ -437,19 +451,52 @@ export function App() {
     })
   }
 
-  function cancelTaskEdit() {
+  function resetTaskEditor() {
     ideaImageRequest.current += 1
     setIdeaImageBusy(false)
     setIdeaImageError('')
     setConfirmAction(null)
     setEditingTaskId(null)
     setTaskEditor({ title: '', deadlineDate: '', deadlineTime: '', reminderTime: '' })
+    setDeadlineLinkDraft({ label: '', url: '' })
+    setDeadlinePendingFiles([])
+    setDeadlineAttachmentError('')
   }
 
-  function saveTaskEdit(event) {
+  function cancelTaskEdit() {
+    if (!deadlineUploadBusy) resetTaskEditor()
+  }
+
+  async function saveTaskEdit(event) {
     event.preventDefault()
-    if (!editingTaskId || !taskEditor.title.trim()) return
+    if (!editingTaskId || !taskEditor.title.trim() || deadlineUploadBusy) return
     const task = tasks.find((item) => item.id === editingTaskId)
+    let editedDraft = taskEditor
+    if (task?.bucket === DEADLINE_BUCKET && (deadlineLinkDraft.url.trim() || deadlineLinkDraft.label.trim())) {
+      const url = normalizeDeadlineUrl(deadlineLinkDraft.url)
+      if (!url) { setDeadlineAttachmentError('请输入有效的 http 或 https 链接'); return }
+      if (!taskEditor.deadlineLinks.some((link) => link.url === url)) {
+        if (taskEditor.deadlineLinks.length >= MAX_DEADLINE_LINKS) { setDeadlineAttachmentError(`每条 DDL 最多添加 ${MAX_DEADLINE_LINKS} 个链接`); return }
+        editedDraft = { ...taskEditor, deadlineLinks: [...taskEditor.deadlineLinks, { id: crypto.randomUUID(), url, label: deadlineLinkDraft.label.trim() }] }
+      }
+    }
+    if (task?.bucket === DEADLINE_BUCKET && deadlinePendingFiles.length) {
+      if (!cloud.session?.user) { setDeadlineAttachmentError('请先登录云同步账号，再上传文件'); return }
+      setDeadlineUploadBusy(true)
+      setDeadlineAttachmentError('')
+      const uploaded = []
+      try {
+        for (const file of deadlinePendingFiles) uploaded.push(await uploadDeadlineFile(cloudClient, cloud.session.user.id, file))
+        setTasks((current) => updateTaskDetails(current, editingTaskId, { ...editedDraft, deadlineFiles: [...editedDraft.deadlineFiles, ...uploaded] }))
+        resetTaskEditor()
+      } catch (error) {
+        if (uploaded.length) await cloudClient.storage.from(DEADLINE_ATTACHMENT_BUCKET).remove(uploaded.map((file) => file.path)).catch(() => {})
+        setDeadlineAttachmentError(error instanceof Error ? error.message : '附件上传失败，请重试')
+      } finally {
+        setDeadlineUploadBusy(false)
+      }
+      return
+    }
     if (task?.bucket === IDEA_BUCKET || task?.ideaImages?.length) {
       if (ideaImageBusy) return
       const used = tasks.reduce((sum, item) => sum + (item.id === editingTaskId ? 0 : (item.ideaImages || []).reduce((length, image) => length + image.length, 0)), 0)
@@ -457,11 +504,58 @@ export function App() {
         setIdeaImageError('图片已达到本机安全容量，请先移除一些图片')
         return
       }
-      setTasks((current) => updateIdeaDetails(current, editingTaskId, taskEditor, dateLabel(0), dateLabel(1)))
+      setTasks((current) => updateIdeaDetails(current, editingTaskId, editedDraft, dateLabel(0), dateLabel(1)))
     } else {
-      setTasks((current) => updateTaskDetails(current, editingTaskId, taskEditor))
+      setTasks((current) => updateTaskDetails(current, editingTaskId, editedDraft))
     }
-    cancelTaskEdit()
+    resetTaskEditor()
+  }
+
+  function addDeadlineLink() {
+    const url = normalizeDeadlineUrl(deadlineLinkDraft.url)
+    if (!url) { setDeadlineAttachmentError('请输入有效的 http 或 https 链接'); return }
+    if (taskEditor.deadlineLinks.length >= MAX_DEADLINE_LINKS) { setDeadlineAttachmentError(`每条 DDL 最多添加 ${MAX_DEADLINE_LINKS} 个链接`); return }
+    if (taskEditor.deadlineLinks.some((link) => link.url === url)) { setDeadlineAttachmentError('这个链接已经添加过了'); return }
+    setTaskEditor((current) => ({ ...current, deadlineLinks: [...current.deadlineLinks, { id: crypto.randomUUID(), url, label: deadlineLinkDraft.label.trim() }] }))
+    setDeadlineLinkDraft({ label: '', url: '' })
+    setDeadlineAttachmentError('')
+  }
+
+  function addDeadlinePendingFiles(event) {
+    const files = Array.from(event.currentTarget.files || [])
+    event.currentTarget.value = ''
+    if (!files.length) return
+    if (!cloud.session?.user) { setDeadlineAttachmentError('请先登录云同步账号，再上传文件'); return }
+    if ((taskEditor.deadlineFiles?.length || 0) + deadlinePendingFiles.length + files.length > MAX_DEADLINE_FILES) { setDeadlineAttachmentError(`每条 DDL 最多添加 ${MAX_DEADLINE_FILES} 个文件`); return }
+    try {
+      files.forEach(validateDeadlineFile)
+      setDeadlinePendingFiles((current) => [...current, ...files])
+      setDeadlineAttachmentError('')
+    } catch (error) {
+      setDeadlineAttachmentError(error instanceof Error ? error.message : '文件无法添加')
+    }
+  }
+
+  async function openDeadlineFile(taskId, file) {
+    if (!cloudClient || !cloud.session?.user) { setDeadlineFileError({ taskId, message: '请先登录云同步账号，再打开附件' }); return }
+    setDeadlineOpeningFileId(file.id)
+    setDeadlineFileError(null)
+    try {
+      const { data, error } = await cloudClient.storage.from(DEADLINE_ATTACHMENT_BUCKET).download(file.path)
+      if (error || !data) throw error || new Error('文件为空')
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = file.name
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (error) {
+      setDeadlineFileError({ taskId, message: error instanceof Error ? `无法打开附件：${error.message}` : '无法打开附件' })
+    } finally {
+      setDeadlineOpeningFileId(null)
+    }
   }
 
   async function addIdeaImages(event) {
@@ -863,6 +957,21 @@ export function App() {
           <label><CalendarBlank size={14} aria-hidden="true" /><input type="date" aria-label="截止日期" value={taskEditor.deadlineDate} onInput={(event) => { const value = event.currentTarget.value; setTaskEditor((current) => ({ ...current, deadlineDate: value })) }} required /></label>
           <label><Clock size={14} aria-hidden="true" /><input type="time" aria-label="截止时间（可选）" value={taskEditor.deadlineTime} onInput={(event) => { const value = event.currentTarget.value; setTaskEditor((current) => ({ ...current, deadlineTime: value })) }} /></label>
         </span>}
+        {isDeadlineTask && <div className="deadline-attachment-editor">
+          <div className="deadline-attachment-field"><span>链接</span><div className="deadline-attachment-content">
+            {taskEditor.deadlineLinks?.length > 0 && <div className="deadline-attachment-list">{taskEditor.deadlineLinks.map((link) => <span className="deadline-attachment-edit-chip" key={link.id}><LinkSimple size={13} /><a href={normalizeDeadlineUrl(link.url) || '#'} target="_blank" rel="noopener noreferrer">{deadlineLinkLabel(link)}</a><button type="button" aria-label={`移除链接：${deadlineLinkLabel(link)}`} onClick={() => setTaskEditor((current) => ({ ...current, deadlineLinks: current.deadlineLinks.filter((item) => item.id !== link.id) }))}>×</button></span>)}</div>}
+            <div className="deadline-link-entry"><input type="text" inputMode="url" aria-label="链接地址" placeholder="粘贴链接地址" value={deadlineLinkDraft.url} onChange={(event) => { setDeadlineLinkDraft((current) => ({ ...current, url: event.target.value })); setDeadlineAttachmentError('') }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addDeadlineLink() } }} /><input aria-label="链接名称（可选）" placeholder="名称（可选）" value={deadlineLinkDraft.label} onChange={(event) => setDeadlineLinkDraft((current) => ({ ...current, label: event.target.value }))} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addDeadlineLink() } }} /><button type="button" disabled={!deadlineLinkDraft.url.trim()} onClick={addDeadlineLink}>添加</button></div>
+          </div></div>
+          <div className="deadline-attachment-field"><span>文件</span><div className="deadline-attachment-content">
+            {(taskEditor.deadlineFiles?.length > 0 || deadlinePendingFiles.length > 0) && <div className="deadline-attachment-list">
+              {taskEditor.deadlineFiles?.map((file) => <span className="deadline-attachment-edit-chip" key={file.id}><Paperclip size={13} /><span title={file.name}>{file.name}</span><button type="button" aria-label={`移除文件：${file.name}`} onClick={() => setTaskEditor((current) => ({ ...current, deadlineFiles: current.deadlineFiles.filter((item) => item.id !== file.id) }))}>×</button></span>)}
+              {deadlinePendingFiles.map((file, index) => <span className="deadline-attachment-edit-chip is-pending" key={`${file.name}-${index}`}><Paperclip size={13} /><span title={file.name}>{file.name}</span><button type="button" aria-label={`取消上传：${file.name}`} onClick={() => setDeadlinePendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}>×</button></span>)}
+            </div>}
+            <label className="deadline-file-add"><Paperclip size={14} /> 添加 Word/PDF<input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple aria-label="添加 DDL 文件" disabled={!cloud.session?.user || deadlineUploadBusy || (taskEditor.deadlineFiles?.length || 0) + deadlinePendingFiles.length >= MAX_DEADLINE_FILES} onChange={addDeadlinePendingFiles} /></label>
+            <small>{cloud.session?.user ? `每条最多 ${MAX_DEADLINE_FILES} 个文件，每个不超过 5 MB；保存时上传` : '登录云同步账号后可添加文件'}</small>
+          </div></div>
+          {deadlineAttachmentError && <small className="deadline-attachment-error" role="alert">{deadlineAttachmentError}</small>}
+        </div>}
         {isDailyTask && <label className="daily-edit-reminder"><span>每日提醒</span><input type="time" aria-label="每日提醒时间（可选）" value={taskEditor.reminderTime} onInput={(event) => { const value = event.currentTarget.value; setTaskEditor((current) => ({ ...current, reminderTime: value })) }} /></label>}
         {isDailyTask && (confirmAction?.id === task.id ? (
           <span className="daily-edit-confirm"><span>{confirmAction.type === 'delete-daily-occurrence' ? '只删除今天，明天仍会出现？' : '停止后，明天起不再出现？'}</span><button type="button" onClick={() => setConfirmAction(null)}>取消</button><button className="is-danger" type="button" onClick={() => confirmAction.type === 'delete-daily-occurrence' ? deleteDailyOccurrence(task.id) : stopDailySeries(task.id)}>确认</button></span>
@@ -870,8 +979,8 @@ export function App() {
           <span className="daily-edit-options"><small>名称与提醒会用于之后每天</small><button type="button" onClick={() => setConfirmAction({ type: 'delete-daily-occurrence', id: task.id })}>隐藏今天</button><button className="is-danger" type="button" onClick={() => setConfirmAction({ type: 'stop-daily-series', id: task.id })}>停止每日</button></span>
         ))}
         <span className="task-edit-actions">
-          <button className="task-edit-save" type="submit" disabled={saveDisabled}>保存</button>
-          <button type="button" onClick={cancelTaskEdit}>取消</button>
+          <button className="task-edit-save" type="submit" disabled={saveDisabled || deadlineUploadBusy}>{deadlineUploadBusy ? '上传中…' : '保存'}</button>
+          <button type="button" disabled={deadlineUploadBusy} onClick={cancelTaskEdit}>取消</button>
         </span>
       </form>
     </>
@@ -893,7 +1002,7 @@ export function App() {
             <div className="title-line"><h1>{isIdeas ? '想法' : isDeadlines ? 'DDL' : isHabits ? '习惯/计划' : isReviews ? '复盘' : '待办'}</h1><span className="active-count">{isHabits ? (activeHabit ? 1 : 0) : isReviews ? reviewCount : isNotebook ? noteTasks.length : active.length}</span></div>
             <div className="header-meta">
               {isIdeas ? <span className="mode-label">{isNotebook ? '轻量笔记本' : '随手记录'}</span> : isDeadlines ? <span className="mode-label">按截止日期排序</span> : isHabits ? <span className="mode-label">一次专注一个</span> : isReviews ? <span className="mode-label">问题变成行动</span> : <time dateTime={selectedDate}>{selectedDate}</time>}
-              <span className="version-label">v7.18.0 · Sync</span>
+              <span className="version-label">v7.19.0 · Sync</span>
               <button type="button" className={`cloud-status-button is-${cloud.status}`} aria-expanded={syncPanelOpen} onClick={() => setSyncPanelOpen((value) => !value)}>{cloudIcon()}<span>{cloud.session ? '已连接' : '云同步'}</span></button>
             </div>
           </header>
@@ -1195,6 +1304,11 @@ export function App() {
                   {selectedDay === 'today' && task.carryoverCount && <span className="task-carryover-label"><ArrowRight size={13} weight="bold" />{carryoverLabel(task)}</span>}
                   {selectedDay === 'today' && task.dailyTemplateId && <span className="task-daily-label"><span aria-hidden="true">↻</span>每日固定</span>}
                   {isDeadlines && (() => { const status = deadlineStatus(task); return <span className="deadline-meta"><span className="deadline-date"><CalendarBlank size={13} weight="fill" />{task.deadlineDate}{task.deadlineTime ? ` · ${task.deadlineTime}` : ''}</span><span className={`deadline-status is-${status.key}`}>{status.label}</span></span> })()}
+                  {task.bucket === DEADLINE_BUCKET && (task.deadlineLinks?.length > 0 || task.deadlineFiles?.length > 0) && <span className="deadline-card-attachments" aria-label="DDL 附件">
+                    {task.deadlineLinks?.map((link) => normalizeDeadlineUrl(link.url) && <a href={normalizeDeadlineUrl(link.url)} target="_blank" rel="noopener noreferrer" key={link.id} title={link.url}><LinkSimple size={13} />{deadlineLinkLabel(link)}</a>)}
+                    {task.deadlineFiles?.map((file) => <button type="button" key={file.id} disabled={deadlineOpeningFileId === file.id} onClick={() => openDeadlineFile(task.id, file)} title={file.name}><Paperclip size={13} />{deadlineOpeningFileId === file.id ? '下载中…' : file.name}</button>)}
+                  </span>}
+                  {task.bucket === DEADLINE_BUCKET && deadlineFileError?.taskId === task.id && <small className="deadline-file-error" role="alert">{deadlineFileError.message}</small>}
                   {selectedDay === 'today' && task.bucket === HABIT_BUCKET && <span className="task-habit-label"><Target size={13} weight="fill" />习惯/计划 · {habitMinimumLabel(task.habitMinimum)}</span>}
                   {selectedDay === 'today' && task.reminderTime && <span className="task-reminder-label"><Clock size={13} weight="fill" />今天 {task.reminderTime}</span>}
                   {isIdeas && task.ideaTags?.length > 0 && (
