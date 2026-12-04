@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowClockwise, ArrowRight, CalendarBlank, CaretDown, CheckCircle, Cloud, CloudCheck, CloudSlash, Clock, Coffee, Flag, ListChecks, MagnifyingGlass, NotePencil, PencilSimple, Play, PushPin, SignOut, Target, Trash, WarningCircle } from '@phosphor-icons/react'
-import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
+import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_ATTENTION, REVIEW_CATEGORY_COMMUNICATION, REVIEW_CATEGORY_INFORMATION, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PREPARATION, REVIEW_CATEGORY_PROCESS, REVIEW_CATEGORY_TIME, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateIdeaDetails, updateReviewFeedback, updateTaskDetails, upsertNote } from './task-model.js'
 import { useCloudSync } from './use-cloud-sync.js'
+import { compressIdeaImage, MAX_IDEA_IMAGE_DATA_LENGTH, MAX_IDEA_IMAGES } from './idea-images.js'
 import { GlassSelect } from './GlassSelect.jsx'
 import { ReminderTimePicker } from './ReminderTimePicker.jsx'
 
@@ -90,6 +91,8 @@ export function App() {
   const [reminderDraft, setReminderDraft] = useState('')
   const [editingTaskId, setEditingTaskId] = useState(null)
   const [taskEditor, setTaskEditor] = useState({ title: '', deadlineDate: '', deadlineTime: '', reminderTime: '' })
+  const [ideaImageBusy, setIdeaImageBusy] = useState(false)
+  const [ideaImageError, setIdeaImageError] = useState('')
   const [highlightedTaskId, setHighlightedTaskId] = useState(null)
   const [syncPanelOpen, setSyncPanelOpen] = useState(false)
   const [authMode, setAuthMode] = useState('signin')
@@ -108,6 +111,8 @@ export function App() {
   const highlightTimer = useRef(null)
   const daySwitcherRef = useRef(null)
   const ideaModeSwitcherRef = useRef(null)
+  const ideaDestinationRef = useRef(null)
+  const ideaImageRequest = useRef(0)
   const isIdeas = selectedDay === 'ideas'
   const isNotebook = isIdeas && ideaMode === 'notes'
   const isDeadlines = selectedDay === 'deadlines'
@@ -161,6 +166,19 @@ export function App() {
     observer.observe(rail)
     return () => observer.disconnect()
   }, [isIdeas, ideaMode])
+  useLayoutEffect(() => {
+    const rail = ideaDestinationRef.current
+    if (!rail) return undefined
+    const update = () => {
+      moveLens(rail, rail.querySelector('button.is-selected'), 'selected')
+      const hovered = rail.querySelector('button:hover')
+      if (hovered) moveLens(rail, hovered, 'hover')
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [editingTaskId, taskEditor.destination])
   const noteTasks = useMemo(() => tasks.filter((task) => !task?.cloudArchived && task?.bucket === NOTE_BUCKET), [tasks])
   const noteItems = useMemo(() => noteTasks.filter((note) => noteMatchesQuery(note, noteQuery)).sort(compareNotes), [noteTasks, noteQuery])
 
@@ -405,15 +423,24 @@ export function App() {
     setEditingReminderId(null)
     setReminderDraft('')
     setEditingTaskId(task.id)
+    ideaImageRequest.current += 1
+    setIdeaImageBusy(false)
+    setIdeaImageError('')
     setTaskEditor({
       title: task.title || '',
       deadlineDate: task.bucket === DEADLINE_BUCKET ? task.deadlineDate || '' : '',
       deadlineTime: task.bucket === DEADLINE_BUCKET ? task.deadlineTime || '' : '',
       reminderTime: task.dailyTemplateId ? task.reminderTime || '' : '',
+      ideaTags: Array.isArray(task.ideaTags) ? task.ideaTags : [],
+      ideaImages: Array.isArray(task.ideaImages) ? task.ideaImages : [],
+      destination: task.bucket === IDEA_BUCKET ? 'ideas' : task.date === dateLabel(1) ? 'tomorrow' : 'today',
     })
   }
 
   function cancelTaskEdit() {
+    ideaImageRequest.current += 1
+    setIdeaImageBusy(false)
+    setIdeaImageError('')
     setConfirmAction(null)
     setEditingTaskId(null)
     setTaskEditor({ title: '', deadlineDate: '', deadlineTime: '', reminderTime: '' })
@@ -422,8 +449,45 @@ export function App() {
   function saveTaskEdit(event) {
     event.preventDefault()
     if (!editingTaskId || !taskEditor.title.trim()) return
-    setTasks((current) => updateTaskDetails(current, editingTaskId, taskEditor))
+    const task = tasks.find((item) => item.id === editingTaskId)
+    if (task?.bucket === IDEA_BUCKET || task?.ideaImages?.length) {
+      if (ideaImageBusy) return
+      const used = tasks.reduce((sum, item) => sum + (item.id === editingTaskId ? 0 : (item.ideaImages || []).reduce((length, image) => length + image.length, 0)), 0)
+      if (used + (taskEditor.ideaImages || []).reduce((length, image) => length + image.length, 0) > MAX_IDEA_IMAGE_DATA_LENGTH) {
+        setIdeaImageError('图片已达到本机安全容量，请先移除一些图片')
+        return
+      }
+      setTasks((current) => updateIdeaDetails(current, editingTaskId, taskEditor, dateLabel(0), dateLabel(1)))
+    } else {
+      setTasks((current) => updateTaskDetails(current, editingTaskId, taskEditor))
+    }
     cancelTaskEdit()
+  }
+
+  async function addIdeaImages(event) {
+    const files = Array.from(event.currentTarget.files || [])
+    event.currentTarget.value = ''
+    if (!files.length) return
+    const request = ++ideaImageRequest.current
+    const currentImages = taskEditor.ideaImages || []
+    if (currentImages.length + files.length > MAX_IDEA_IMAGES) {
+      setIdeaImageError(`每条想法最多添加 ${MAX_IDEA_IMAGES} 张图片`)
+      return
+    }
+    setIdeaImageBusy(true)
+    setIdeaImageError('')
+    try {
+      const images = [...currentImages]
+      for (const file of files) images.push(await compressIdeaImage(file))
+      if (ideaImageRequest.current !== request) return
+      const used = tasks.reduce((sum, task) => sum + (task.id === editingTaskId ? 0 : (task.ideaImages || []).reduce((length, image) => length + image.length, 0)), 0)
+      if (used + images.reduce((length, image) => length + image.length, 0) > MAX_IDEA_IMAGE_DATA_LENGTH) throw new Error('图片已达到本机安全容量，请先移除一些图片')
+      setTaskEditor((current) => ({ ...current, ideaImages: images }))
+    } catch (error) {
+      if (ideaImageRequest.current === request) setIdeaImageError(error instanceof Error ? error.message : '添加图片失败')
+    } finally {
+      if (ideaImageRequest.current === request) setIdeaImageBusy(false)
+    }
   }
 
   function handleTaskEditKeyDown(event) {
@@ -683,24 +747,8 @@ export function App() {
     }))
   }
 
-  function moveIdeaToDate(id, offsetDays) {
-    setTasks((current) => current.map((task) => {
-      if (task.id !== id) return task
-      const { bucket, ideaTags, reminderTime, reminderFiredFor, ...rest } = task
-      return { ...rest, date: dateLabel(offsetDays) }
-    }))
-  }
-
   function addDeadlineToToday(id) {
     setTasks((current) => moveDeadlineToToday(current, id, dateLabel(0)))
-  }
-
-  function toggleIdeaTag(id, tag) {
-    setTasks((current) => current.map((task) => {
-      if (task.id !== id) return task
-      const tags = Array.isArray(task.ideaTags) ? task.ideaTags : []
-      return { ...task, ideaTags: tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag] }
-    }))
   }
 
   function toggleImportant(id) {
@@ -785,6 +833,28 @@ export function App() {
     const isDeadlineTask = task.bucket === DEADLINE_BUCKET
     const isDailyTask = Boolean(task.dailyTemplateId)
     const saveDisabled = !taskEditor.title.trim() || (isDeadlineTask && !normalizeDeadlineDate(taskEditor.deadlineDate))
+    if (task.bucket === IDEA_BUCKET || task.ideaImages?.length) return <>
+      {completed && <span className="done-mark" aria-hidden="true">✓</span>}
+      <form className="idea-edit-form" aria-label={`编辑想法：${task.title}`} onSubmit={saveTaskEdit} onKeyDown={handleTaskEditKeyDown}>
+        <strong className="idea-edit-heading">编辑想法</strong>
+        <label className="idea-edit-field"><span>想法内容</span><input aria-label="想法内容" value={taskEditor.title} onChange={(event) => setTaskEditor((current) => ({ ...current, title: event.target.value }))} autoFocus /></label>
+        <div className="idea-edit-field"><span>分类</span><div className="idea-edit-tags">
+          {[[IDEA_TAG_GOAL, '目标'], [IDEA_TAG_INTEREST, '感兴趣']].map(([tag, label]) => <button key={tag} type="button" className={taskEditor.ideaTags?.includes(tag) ? 'is-selected' : ''} aria-pressed={taskEditor.ideaTags?.includes(tag) || false} onClick={() => setTaskEditor((current) => ({ ...current, ideaTags: current.ideaTags?.includes(tag) ? current.ideaTags.filter((item) => item !== tag) : [...(current.ideaTags || []), tag] }))}>{label}</button>)}
+        </div></div>
+        <div className="idea-edit-field"><span>图片</span><div className="idea-edit-images">
+          {taskEditor.ideaImages?.length > 0 && <div className="idea-edit-image-grid">{taskEditor.ideaImages.map((src, index) => <div className="idea-edit-image" key={`${index}-${src.length}`}><img src={src} alt={`想法图片 ${index + 1}`} /><button type="button" aria-label={`移除第 ${index + 1} 张图片`} onClick={() => { setTaskEditor((current) => ({ ...current, ideaImages: current.ideaImages.filter((_, itemIndex) => itemIndex !== index) })); setIdeaImageError('') }}>×</button></div>)}</div>}
+          <label className="idea-add-image">＋ 添加图片<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple aria-label="添加想法图片" disabled={ideaImageBusy || (taskEditor.ideaImages?.length || 0) >= MAX_IDEA_IMAGES} onChange={addIdeaImages} /></label>
+          <small>最多 {MAX_IDEA_IMAGES} 张，添加时自动压缩</small>
+          {ideaImageBusy && <small role="status">正在处理图片…</small>}
+          {ideaImageError && <small className="idea-image-error" role="alert">{ideaImageError}</small>}
+        </div></div>
+        <div className="idea-edit-field"><span>保存位置</span><div className="idea-destination-switch" ref={ideaDestinationRef} aria-label="保存位置" onMouseLeave={() => { if (ideaDestinationRef.current) ideaDestinationRef.current.dataset.hoverReady = 'false' }}>
+          {[["ideas", "保留在想法"], ["today", "加入今天"], ["tomorrow", "加入明天"]].map(([value, label]) => <button key={value} type="button" className={taskEditor.destination === value ? 'is-selected' : ''} aria-pressed={taskEditor.destination === value} onMouseEnter={(event) => moveLens(ideaDestinationRef.current, event.currentTarget, 'hover')} onClick={() => setTaskEditor((current) => ({ ...current, destination: value }))}>{label}</button>)}
+        </div></div>
+        <small className="idea-destination-hint">选择“加入今天”或“加入明天”并保存后，想法将移动到对应的待办列表。</small>
+        <div className="idea-edit-actions"><button type="button" onClick={cancelTaskEdit}>取消</button><button className="idea-edit-save" type="submit" disabled={!taskEditor.title.trim() || ideaImageBusy}>保存</button></div>
+      </form>
+    </>
     return <>
       {completed && <span className="done-mark" aria-hidden="true">✓</span>}
       <form className={`task-edit-form ${isDeadlineTask ? 'is-deadline' : ''} ${isDailyTask ? 'is-daily' : ''}`} aria-label={`编辑待办：${task.title}`} onSubmit={saveTaskEdit} onKeyDown={handleTaskEditKeyDown}>
@@ -823,7 +893,7 @@ export function App() {
             <div className="title-line"><h1>{isIdeas ? '想法' : isDeadlines ? 'DDL' : isHabits ? '习惯/计划' : isReviews ? '复盘' : '待办'}</h1><span className="active-count">{isHabits ? (activeHabit ? 1 : 0) : isReviews ? reviewCount : isNotebook ? noteTasks.length : active.length}</span></div>
             <div className="header-meta">
               {isIdeas ? <span className="mode-label">{isNotebook ? '轻量笔记本' : '随手记录'}</span> : isDeadlines ? <span className="mode-label">按截止日期排序</span> : isHabits ? <span className="mode-label">一次专注一个</span> : isReviews ? <span className="mode-label">问题变成行动</span> : <time dateTime={selectedDate}>{selectedDate}</time>}
-              <span className="version-label">v7.17.2 · Sync</span>
+              <span className="version-label">v7.18.0 · Sync</span>
               <button type="button" className={`cloud-status-button is-${cloud.status}`} aria-expanded={syncPanelOpen} onClick={() => setSyncPanelOpen((value) => !value)}>{cloudIcon()}<span>{cloud.session ? '已连接' : '云同步'}</span></button>
             </div>
           </header>
@@ -1117,7 +1187,7 @@ export function App() {
           <div className="task-list" aria-live="polite">
             {active.length === 0 && <p className="empty">{emptyLabel}</p>}
             {active.map((task) => (
-              <div className={`task-row ${selectedDay === 'today' && task.important ? 'is-important' : ''} ${selectedDay === 'today' && task.carryoverCount ? 'is-carried-over' : ''} ${highlightedTaskId === task.id ? 'is-reminder-highlighted' : ''} ${sinkingId === task.id ? 'is-sinking' : ''}`} data-task-id={task.id} key={task.id}>
+              <div className={`task-row ${task.ideaImages?.length ? 'has-images' : ''} ${editingTaskId === task.id && (task.bucket === IDEA_BUCKET || task.ideaImages?.length) ? 'is-editing-idea' : ''} ${selectedDay === 'today' && task.important ? 'is-important' : ''} ${selectedDay === 'today' && task.carryoverCount ? 'is-carried-over' : ''} ${highlightedTaskId === task.id ? 'is-reminder-highlighted' : ''} ${sinkingId === task.id ? 'is-sinking' : ''}`} data-task-id={task.id} key={task.id}>
                 {editingTaskId === task.id ? renderTaskEditor(task) : <>
                 <button className="check-button" type="button" aria-label={`完成任务：${task.title}`} onClick={() => completeTask(task.id)} />
                 <span className="task-copy">
@@ -1127,17 +1197,15 @@ export function App() {
                   {isDeadlines && (() => { const status = deadlineStatus(task); return <span className="deadline-meta"><span className="deadline-date"><CalendarBlank size={13} weight="fill" />{task.deadlineDate}{task.deadlineTime ? ` · ${task.deadlineTime}` : ''}</span><span className={`deadline-status is-${status.key}`}>{status.label}</span></span> })()}
                   {selectedDay === 'today' && task.bucket === HABIT_BUCKET && <span className="task-habit-label"><Target size={13} weight="fill" />习惯/计划 · {habitMinimumLabel(task.habitMinimum)}</span>}
                   {selectedDay === 'today' && task.reminderTime && <span className="task-reminder-label"><Clock size={13} weight="fill" />今天 {task.reminderTime}</span>}
-                  {isIdeas && (
+                  {isIdeas && task.ideaTags?.length > 0 && (
                     <span className="idea-tags" aria-label="想法标签">
-                      <button type="button" className={task.ideaTags?.includes(IDEA_TAG_GOAL) ? 'is-selected' : ''} aria-pressed={task.ideaTags?.includes(IDEA_TAG_GOAL) || false} onClick={() => toggleIdeaTag(task.id, IDEA_TAG_GOAL)}>目标</button>
-                      <button type="button" className={task.ideaTags?.includes(IDEA_TAG_INTEREST) ? 'is-selected' : ''} aria-pressed={task.ideaTags?.includes(IDEA_TAG_INTEREST) || false} onClick={() => toggleIdeaTag(task.id, IDEA_TAG_INTEREST)}>感兴趣</button>
+                      {task.ideaTags.includes(IDEA_TAG_GOAL) && <span>目标</span>}
+                      {task.ideaTags.includes(IDEA_TAG_INTEREST) && <span>感兴趣</span>}
                     </span>
                   )}
                 </span>
                 {isIdeas ? (
                   <span className="idea-schedule-actions">
-                    <button type="button" onClick={() => moveIdeaToDate(task.id, 0)} title="加入今天">今天</button>
-                    <button type="button" onClick={() => moveIdeaToDate(task.id, 1)} title="加入明天">明天</button>
                     <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={15} /></button>
                   </span>
                 ) : isDeadlines ? (
@@ -1161,6 +1229,7 @@ export function App() {
                     <button className="task-edit-button" type="button" aria-label={`编辑待办：${task.title}`} title="编辑" onClick={() => editTask(task)}><PencilSimple size={15} /></button>
                   </span>
                 )}
+                {task.ideaImages?.length > 0 && <div className="idea-card-images" aria-label="想法图片">{task.ideaImages.map((src, index) => <img src={src} alt={`想法图片 ${index + 1}`} key={`${index}-${src.length}`} />)}</div>}
                 {selectedDay === 'today' && editingReminderId === task.id && (
                   <span className="task-reminder-editor">
                     <ReminderTimePicker label={`设置提醒时间：${task.title}`} value={reminderDraft} onChange={setReminderDraft} />

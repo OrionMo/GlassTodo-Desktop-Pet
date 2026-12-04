@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { updateIdeaDetails } from '../src/task-model.js'
 import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PROCESS, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, dailyTaskInstanceId, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from '../src/task-model.js'
 
 test('migrates legacy unfinished records into untagged ideas without changing identity or status', () => {
@@ -33,6 +34,20 @@ test('an idea can belong to both filters', () => {
   const idea = { id: 'idea-1', bucket: 'idea', ideaTags: [IDEA_TAG_GOAL, IDEA_TAG_INTEREST] }
   assert.equal(ideaMatchesFilter(idea, IDEA_TAG_GOAL), true)
   assert.equal(ideaMatchesFilter(idea, IDEA_TAG_INTEREST), true)
+})
+
+test('editing an idea keeps pictures and moves the same record to the chosen day', () => {
+  const image = 'data:image/jpeg;base64,AAAA'
+  const source = [{ id: 'idea-1', title: '旧想法', completed: false, bucket: IDEA_BUCKET, ideaTags: [IDEA_TAG_GOAL] }]
+  const edited = updateIdeaDetails(source, 'idea-1', { title: '新想法', ideaTags: [IDEA_TAG_INTEREST], ideaImages: [image], destination: 'ideas' }, '2026-12-04', '2026-12-05')
+  assert.equal(edited[0].title, '新想法')
+  assert.deepEqual(edited[0].ideaImages, [image])
+  assert.deepEqual(edited[0].ideaTags, [IDEA_TAG_INTEREST])
+  const moved = updateIdeaDetails(edited, 'idea-1', { title: '新想法', ideaTags: edited[0].ideaTags, ideaImages: edited[0].ideaImages, destination: 'tomorrow' }, '2026-12-04', '2026-12-05')
+  assert.equal(moved[0].id, source[0].id)
+  assert.equal(moved[0].date, '2026-12-05')
+  assert.equal(moved[0].bucket, undefined)
+  assert.deepEqual(moved[0].ideaImages, [image])
 })
 
 test('uses a note title or first content line and searches title plus body', () => {

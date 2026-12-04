@@ -431,6 +431,22 @@ export function updateTaskDetails(tasks, id, draft) {
   })
 }
 
+export function updateIdeaDetails(tasks, id, draft, today, tomorrow) {
+  if (!Array.isArray(tasks)) return []
+  const title = typeof draft?.title === 'string' ? draft.title.trim() : ''
+  if (!title || !['ideas', 'today', 'tomorrow'].includes(draft?.destination)) return tasks
+  const images = Array.isArray(draft.ideaImages) ? draft.ideaImages.filter((image) => typeof image === 'string' && /^data:image\/(?:jpeg|png|webp);base64,/.test(image)) : []
+  const ideaTags = normalizeIdeaTags(draft.ideaTags)
+  return tasks.map((task) => {
+    if (task?.id !== id) return task
+    const { bucket, date, ideaTags: _tags, reminderTime, reminderFiredFor, ...rest } = task
+    const next = { ...rest, title, ...(images.length ? { ideaImages: images } : {}) }
+    if (!images.length) delete next.ideaImages
+    if (draft.destination === 'ideas') return { ...next, bucket: IDEA_BUCKET, ideaTags }
+    return { ...next, date: draft.destination === 'today' ? today : tomorrow }
+  })
+}
+
 export function deadlineStatus(task, now = new Date()) {
   const deadlineDate = normalizeDeadlineDate(task?.deadlineDate)
   if (!deadlineDate || !(now instanceof Date) || Number.isNaN(now.getTime())) return { key: 'unknown', label: '未设置日期', days: null }
