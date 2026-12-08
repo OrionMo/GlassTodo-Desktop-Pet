@@ -1,4 +1,4 @@
-import { normalizeDeadlineFiles, normalizeDeadlineLinks } from './deadline-attachments.js'
+import { MAX_DEADLINE_DESCRIPTION_LENGTH, normalizeDeadlineFiles, normalizeDeadlineImages, normalizeDeadlineLinks } from './deadline-attachments.js'
 
 export const IDEA_BUCKET = 'idea'
 export const NOTE_BUCKET = 'note'
@@ -431,6 +431,12 @@ export function updateTaskDetails(tasks, id, draft) {
     else delete next.deadlineTime
     if (Array.isArray(draft.deadlineLinks)) next.deadlineLinks = normalizeDeadlineLinks(draft.deadlineLinks)
     if (Array.isArray(draft.deadlineFiles)) next.deadlineFiles = normalizeDeadlineFiles(draft.deadlineFiles)
+    if (typeof draft.deadlineDescription === 'string') {
+      const description = draft.deadlineDescription.trim().slice(0, MAX_DEADLINE_DESCRIPTION_LENGTH)
+      if (description) next.deadlineDescription = description
+      else delete next.deadlineDescription
+    }
+    if (Array.isArray(draft.deadlineImages)) next.deadlineImages = normalizeDeadlineImages(draft.deadlineImages)
     return next
   })
 }

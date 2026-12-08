@@ -2,6 +2,8 @@ export const DEADLINE_ATTACHMENT_BUCKET = 'ddl-attachments'
 export const MAX_DEADLINE_LINKS = 10
 export const MAX_DEADLINE_FILES = 5
 export const MAX_DEADLINE_FILE_BYTES = 5 * 1024 * 1024
+export const MAX_DEADLINE_IMAGES = 4
+export const MAX_DEADLINE_DESCRIPTION_LENGTH = 5000
 
 const fileTypes = {
   pdf: 'application/pdf',
@@ -58,6 +60,23 @@ export function normalizeDeadlineFiles(files) {
   }))
 }
 
+export function normalizeDeadlineImages(images) {
+  if (!Array.isArray(images)) return []
+  return images.slice(0, MAX_DEADLINE_IMAGES).filter((image) => image && typeof image.id === 'string' && typeof image.path === 'string' && typeof image.name === 'string' && /^[a-z\d-]+\/[a-z\d-]+\.jpg$/i.test(image.path)).map((image) => ({
+    id: image.id,
+    path: image.path,
+    name: image.name.slice(0, 180),
+    size: Number.isFinite(image.size) ? image.size : 0,
+    type: 'image/jpeg',
+  }))
+}
+
+export function jpegDataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('图片处理失败，请重新添加')
+  const bytes = Uint8Array.from(atob(dataUrl.slice('data:image/jpeg;base64,'.length)), (character) => character.charCodeAt(0))
+  return new Blob([bytes], { type: 'image/jpeg' })
+}
+
 export async function uploadDeadlineFile(client, userId, file) {
   if (!client || !userId) throw new Error('请先登录云同步账号')
   const { extension, contentType } = validateDeadlineFile(file)
@@ -66,4 +85,14 @@ export async function uploadDeadlineFile(client, userId, file) {
   const { error } = await client.storage.from(DEADLINE_ATTACHMENT_BUCKET).upload(path, file, { contentType, upsert: false })
   if (error) throw new Error(error.message?.includes('Bucket not found') ? '云端附件存储尚未启用' : `上传失败：${error.message}`)
   return { id, path, name: file.name, size: file.size, type: contentType }
+}
+
+export async function uploadDeadlineImage(client, userId, image) {
+  if (!client || !userId) throw new Error('请先登录云同步账号')
+  if (!(image?.blob instanceof Blob) || image.blob.type !== 'image/jpeg' || image.blob.size <= 0 || image.blob.size > MAX_DEADLINE_FILE_BYTES) throw new Error('图片处理失败，请重新添加')
+  const id = crypto.randomUUID()
+  const path = `${userId}/${id}.jpg`
+  const { error } = await client.storage.from(DEADLINE_ATTACHMENT_BUCKET).upload(path, image.blob, { contentType: 'image/jpeg', upsert: false })
+  if (error) throw new Error(error.message?.toLowerCase().includes('mime type') ? '云端附件区尚未启用图片，请先更新存储设置' : `图片上传失败：${error.message}`)
+  return { id, path, name: image.name || '图片.jpg', size: image.blob.size, type: 'image/jpeg' }
 }
