@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeDeadlineUrl, uploadDeadlineFile, validateDeadlineFile } from '../src/deadline-attachments.js'
+import { jpegDataUrlToBlob, normalizeDeadlineUrl, uploadDeadlineFile, uploadDeadlineImage, validateDeadlineFile } from '../src/deadline-attachments.js'
 import { updateIdeaDetails } from '../src/task-model.js'
 import { DAILY_TEMPLATE_BUCKET, DEADLINE_BUCKET, HABIT_BUCKET, HABIT_MINIMUM_UNIT_CUSTOM, HABIT_MINIMUM_UNIT_HOURS, HABIT_MINIMUM_UNIT_MINUTES, HABIT_STATE_ACTIVE, HABIT_STATE_CANDIDATE, HABIT_STATE_FINISHED, IDEA_BUCKET, IDEA_FILTER_ALL, IDEA_TAG_GOAL, IDEA_TAG_INTEREST, NOTE_BUCKET, REVIEW_BUCKET, REVIEW_CATEGORY_OTHER, REVIEW_CATEGORY_PROCESS, REVIEW_FILTER_ALL, REVIEW_STATUS_IMPROVED, REVIEW_STATUS_PENDING, REVIEW_STATUS_VERIFY, addNoteToIdeas, addNoteToToday, addReviewActionToHabits, addReviewActionToToday, addReviewFeedback, archiveTask, carryOverUnfinishedTasks, carryoverLabel, compareDeadlineTasks, compareNotes, compareTaskImportance, createDailyTaskSeries, dailyTaskInstanceId, deadlineStatus, findDueTaskReminders, finishHabitCycle, formatHabitMinimum, habitMinimumLabel, habitProgress, ideaMatchesFilter, incrementReviewOccurrence, markTaskReminderFired, materializeDailyTasks, migrateTasks, moveDeadlineToToday, moveHabitToToday, normalizeDeadlineDate, normalizeHabitDuration, normalizeHabitWeeklyTarget, normalizeReminderTime, normalizeReviewCategory, normalizeReviewStatus, noteDisplayTitle, noteMatchesQuery, parseHabitMinimum, recordHabitCheckIn, recordHabitRest, reminderOccurrenceKey, reviewFeedbacks, reviewMatchesFilter, setTaskReminder, skipDailyTaskForDate, startHabitCycle, stopDailyTaskSeries, toggleNotePinned, toggleTaskImportance, updateReviewFeedback, updateTaskDetails, upsertNote } from '../src/task-model.js'
 
@@ -337,6 +337,32 @@ test('deadline links and file references survive a task edit without embedding f
   assert.deepEqual(edited.deadlineLinks, [link])
   assert.deepEqual(edited.deadlineFiles, [file])
   assert.equal(JSON.stringify(edited).includes('base64'), false)
+})
+
+test('deadline description and private image references stay with the task across edits', () => {
+  const source = [{ id: 'ddl-2', title: '准备资料', completed: false, bucket: DEADLINE_BUCKET, deadlineDate: '2026-12-10', deadlineFiles: [{ id: 'doc-1', path: '11111111-1111-1111-1111-111111111111/doc-1.pdf', name: '材料.pdf', size: 123, type: 'application/pdf' }] }]
+  const image = { id: 'image-1', path: '11111111-1111-1111-1111-111111111111/image-1.jpg', name: '示意图.png', size: 200, type: 'image/jpeg' }
+  const [edited] = updateTaskDetails(source, 'ddl-2', { title: '准备资料', deadlineDate: '2026-12-10', deadlineTime: '', deadlineDescription: '  第一行\n第二行  ', deadlineImages: [image] })
+  assert.equal(edited.deadlineDescription, '第一行\n第二行')
+  assert.deepEqual(edited.deadlineImages, [image])
+  assert.deepEqual(edited.deadlineFiles, source[0].deadlineFiles)
+  assert.equal(JSON.stringify(edited).includes('base64'), false)
+  const [cleared] = updateTaskDetails([edited], 'ddl-2', { title: '准备资料', deadlineDate: '2026-12-10', deadlineTime: '', deadlineDescription: '', deadlineImages: [] })
+  assert.equal(cleared.deadlineDescription, undefined)
+  assert.deepEqual(cleared.deadlineImages, [])
+})
+
+test('compressed DDL images upload as private JPEG objects', async () => {
+  const blob = jpegDataUrlToBlob('data:image/jpeg;base64,/9j/')
+  assert.equal(blob.type, 'image/jpeg')
+  assert.throws(() => jpegDataUrlToBlob('data:image/svg+xml;base64,PHN2Zz4='))
+  const calls = []
+  const client = { storage: { from: (bucket) => ({ upload: async (path, data, options) => { calls.push({ bucket, path, data, options }); return { error: null } } }) } }
+  const uploaded = await uploadDeadlineImage(client, '11111111-1111-1111-1111-111111111111', { name: '示意图.png', blob })
+  assert.equal(calls[0].bucket, 'ddl-attachments')
+  assert.equal(calls[0].options.contentType, 'image/jpeg')
+  assert.match(uploaded.path, /^11111111-1111-1111-1111-111111111111\/[a-f\d-]+\.jpg$/)
+  assert.equal(uploaded.name, '示意图.png')
 })
 
 test('deadline attachment input rejects unsafe links and oversized or wrong files', async () => {
